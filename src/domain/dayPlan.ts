@@ -52,6 +52,10 @@ export interface DayItem {
   solo?: boolean
   /** "Cuando pueda", sin hora: se guarda como tarea. */
   untimed: boolean
+  /** "Más temprano", "primero": se ubica antes que los demás flexibles. */
+  early?: boolean
+  /** Plazo 'HH:MM' ("antes de las 3"): un flexible debe terminar a esa hora o antes. */
+  before?: string | null
   /** Área que eligió la IA para algo nuevo: le da su color en la agenda. */
   area?: DayArea | null
   /** Hora que tenía un ítem existente antes del borrador (para "Movido de…"). */
@@ -68,6 +72,8 @@ export interface PlacedItem {
   /** Hora anterior de un ítem movido. */
   from?: string
   outsideWindow?: boolean
+  /** Solo cupo después de su plazo (`before`). */
+  afterDeadline?: boolean
   /** Ítems con los que comparte tiempo (permitido por canOverlap). */
   overlapsWith: string[]
 }
@@ -127,6 +133,7 @@ interface Slot {
   startMin: number
   endMin: number
   outsideWindow?: boolean
+  afterDeadline?: boolean
 }
 
 const overlaps = (a: { startMin: number; endMin: number }, b: { startMin: number; endMin: number }) =>
@@ -193,7 +200,12 @@ export function planDay(input: PlanDayInput): DayPlan {
     else placed.push(slot)
   }
 
+  // Primero lo que la persona pidió temprano, luego lo que tiene plazo (el más
+  // cercano antes); después, lo que tiene momento del día y lo más largo.
+  const urgency = (i: DayItem) => (i.early ? 0 : i.before ? 1 : 2)
   const sorted = [...queue, ...timed.filter((i) => !i.fixed && !i.start)].sort((a, b) => {
+    if (urgency(a) !== urgency(b)) return urgency(a) - urgency(b)
+    if (a.before && b.before && a.before !== b.before) return timeToMinutes(a.before) - timeToMinutes(b.before)
     if (Boolean(a.window) !== Boolean(b.window)) return a.window ? -1 : 1
     return b.durationMin - a.durationMin
   })
@@ -260,7 +272,9 @@ function placeFlexible(
   preferFrom?: number,
 ): { kind: 'placed'; slot: Slot } | { kind: 'no_room'; freeMin: number } {
   const [ws, we] = it.window ? WINDOWS[it.window] : [b.dayStartMin, b.dayEndMin]
-  const windowRange = { from: Math.max(ws, b.lower), to: Math.min(we ?? b.dayEndMin, b.dayEndMin) }
+  const deadline = it.before ? timeToMinutes(it.before) : null
+  const windowEnd = Math.min(we ?? b.dayEndMin, b.dayEndMin)
+  const windowRange = { from: Math.max(ws, b.lower), to: Math.min(windowEnd, deadline ?? windowEnd) }
 
   // Audio: primero encima de algo que deje libre el oído (no consume hueco),
   // dentro de su ventana y sin chocar con nada incompatible ya colocado
@@ -296,9 +310,17 @@ function placeFlexible(
       if (start !== null) return { kind: 'placed', slot: slotAt(it, start) }
     }
   }
-  for (const f of free) {
-    const start = fits(f, b.lower, b.dayEndMin)
-    if (start !== null) return { kind: 'placed', slot: { ...slotAt(it, start), outsideWindow: Boolean(it.window) } }
+  // El plazo pesa más que el momento del día: antes del plazo aunque sea fuera
+  // de su momento y, si tampoco cabe, donde haya hueco, marcada como tardía.
+  const outside = (slot: Slot) => Boolean(it.window) && (slot.startMin < ws || slot.endMin > windowEnd)
+  for (const to of deadline === null ? [b.dayEndMin] : [Math.min(deadline, b.dayEndMin), b.dayEndMin]) {
+    for (const f of free) {
+      const start = fits(f, b.lower, to)
+      if (start === null) continue
+      const slot = slotAt(it, start)
+      const late = deadline !== null && slot.endMin > deadline
+      return { kind: 'placed', slot: { ...slot, outsideWindow: outside(slot), ...(late ? { afterDeadline: true } : {}) } }
+    }
   }
   return { kind: 'no_room', freeMin: Math.max(0, ...free.map((f) => f.endMin - f.startMin)) }
 }
@@ -321,6 +343,7 @@ function toPlaced(s: Slot, all: Slot[]): PlacedItem {
   }
   if (status === 'moved' && original) out.from = original
   if (s.outsideWindow) out.outsideWindow = true
+  if (s.afterDeadline) out.afterDeadline = true
   return out
 }
 

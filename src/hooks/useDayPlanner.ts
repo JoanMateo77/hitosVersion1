@@ -120,6 +120,7 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, executor
           {
             date,
             now: minutesToTime(minutesNow()),
+            today: nowMin !== null,
             ...limitsRef.current,
             items: itemsRef.current,
             goals,
@@ -140,7 +141,7 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, executor
         setPending(false)
       }
     },
-    [date, goals, pending, saving, done],
+    [date, nowMin, goals, pending, saving, done],
   )
 
   const choose = useCallback(

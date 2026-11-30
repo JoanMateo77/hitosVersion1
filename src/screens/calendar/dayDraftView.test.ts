@@ -95,6 +95,14 @@ describe('cardNotes', () => {
       'Fuera de su momento',
     ])
   })
+
+  it('says when an item only fit after its deadline', () => {
+    const busy = item({ fixed: true, start: '06:00', durationMin: 480 })
+    const send = item({ title: 'Enviar', durationMin: 60, before: '10:00' })
+    const plan = planDay({ items: [busy, send], nowMin: null })
+    const row = plan.placed.find((p) => p.ref === send.ref)
+    expect(row && cardNotes(send, row, titles([busy, send]))).toEqual(['No cupo antes de las 10:00 am'])
+  })
 })
 
 describe('limitLabel', () => {

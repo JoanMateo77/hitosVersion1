@@ -233,6 +233,7 @@ describe('acción day', () => {
       expect.objectContaining({
         date: '2026-11-09',
         now: '08:15',
+        today: false,
         dayStart: '06:00',
         dayEnd: '22:00',
         goals: [{ id: 'g1', title: 'Tesis' }],
@@ -242,6 +243,12 @@ describe('acción day', () => {
       'reunión de 9 a 11',
     )
     expect(d.loadSignals).not.toHaveBeenCalled()
+  })
+
+  it('day passes on whether the date is today', async () => {
+    const d = deps()
+    await handlePlanMeta(req(dayBody({ today: true })), d)
+    expect(d.planner?.day).toHaveBeenCalledWith(expect.objectContaining({ today: true }), expect.anything(), expect.anything())
   })
 
   it('day drops item goals that are not among the active goals and caps goal ids', async () => {

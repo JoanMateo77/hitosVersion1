@@ -7,9 +7,9 @@
 // Participios solo con "he" ("un día organizado" no afirma nada); pretéritos solos.
 // "puse/organicé/creé" solo con "ya" (sin él suelen describir el borrador).
 const PARTICIPLES =
-  'programado|agendado|guardado|agregado|añadido|organizado|puesto|creado|reservado|anotado|configurado|agrupado|quitado|eliminado|cambiado|renombrado|registrado|aplicado|actualizado|armado|preparado|diseñado|ajustado|dejado'
+  'programado|agendado|guardado|agregado|añadido|organizado|puesto|creado|reservado|anotado|configurado|agrupado|quitado|eliminado|cambiado|renombrado|registrado|aplicado|actualizado|armado|preparado|diseñado|ajustado|dejado|apartado|bloqueado|movido|adelantado|ubicado|reacomodado|fijado|asignado|marcado'
 const PAST =
-  'programé|agendé|guardé|agregué|añadí|reservé|anoté|configuré|quité|eliminé|cambié|renombré|registré|apliqué|actualicé|armé|preparé|diseñé|ajusté'
+  'programé|agendé|guardé|agregué|añadí|reservé|anoté|configuré|quité|eliminé|cambié|renombré|registré|apliqué|actualicé|armé|preparé|diseñé|ajusté|aparté|bloqueé|moví|adelanté|ubiqué|reacomodé|fijé|asigné|marqué'
 const CLAIM = `(?:(?:ya\\s+)?(?:(?:te\\s+)?he\\s+(?:${PARTICIPLES})|${PAST})|ya\\s+(?:puse|organicé|creé)|quedó\\s+(?:agendad|guardad|programad|reservad)[ao]s?|quedaron\\s+(?:agendad|guardad|programad|reservad)[ao]s)`
 // \b no entiende tildes ("agendé"): los bordes de palabra se miran con \p{L}.
 const LEADING_CLAIM = new RegExp(`^(?:listo|hecho|perfecto)?[,.!]?\\s*${CLAIM}(?!\\p{L})`, 'iu')

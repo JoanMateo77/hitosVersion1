@@ -557,3 +557,45 @@ describe('review fixes', () => {
     expect(applyEffect([ev], { kind: 'shorten', ref: 'event:e', minutes: 30 })[0].durationMin).toBe(30)
   })
 })
+
+describe('early and before', () => {
+  it('places an early item before longer flexible ones', () => {
+    const long = item({ durationMin: 120 })
+    const credit = item({ durationMin: 30, early: true })
+    const plan = planDay({ items: [long, credit], nowMin: null })
+    expect(placedOf(plan, credit.ref)).toMatchObject({ start: '06:00', end: '06:30' })
+    expect(placedOf(plan, long.ref)?.start).toBe('06:40')
+  })
+
+  it('puts an early item in the first gap after a fixed block', () => {
+    const lunch = item({ fixed: true, start: '12:00', durationMin: 120 })
+    const docs = item({ durationMin: 60 })
+    const credit = item({ durationMin: 30, early: true })
+    const plan = planDay({ items: [lunch, docs, credit], nowMin: 11 * 60 + 35 })
+    expect(placedOf(plan, credit.ref)?.start).toBe('14:10')
+    expect(placedOf(plan, docs.ref)?.start).toBe('14:50')
+  })
+
+  it('ends an item with a deadline before it, ahead of items without one', () => {
+    const long = item({ durationMin: 240 })
+    const send = item({ durationMin: 60, before: '09:00' })
+    const plan = planDay({ items: [long, send], nowMin: 7 * 60 })
+    expect(placedOf(plan, send.ref)).toMatchObject({ start: '07:00', end: '08:00' })
+    expect(placedOf(plan, send.ref)?.afterDeadline).toBeUndefined()
+  })
+
+  it('prefers the deadline over the moment of the day', () => {
+    const send = item({ durationMin: 30, window: 'evening', before: '15:00' })
+    const p = placedOf(planDay({ items: [send], nowMin: null }), send.ref)
+    expect(p).toMatchObject({ start: '06:00', outsideWindow: true })
+    expect(p?.afterDeadline).toBeUndefined()
+  })
+
+  it('marks an item that only fits after its deadline', () => {
+    const busy = item({ fixed: true, start: '06:00', durationMin: 480 })
+    const send = item({ durationMin: 60, before: '10:00' })
+    const p = placedOf(planDay({ items: [busy, send], nowMin: null }), send.ref)
+    expect(p).toMatchObject({ start: '14:10', afterDeadline: true })
+    expect(p?.outsideWindow).toBeUndefined()
+  })
+})

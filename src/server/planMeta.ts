@@ -122,7 +122,7 @@ function readDayRequest(b: Record<string, unknown>): DayRequest | null {
   const items = read.map((i) => ({ ...i, goalId: i.goalId && goalIds.has(i.goalId) ? i.goalId : null }))
   return {
     action: 'day',
-    ctx: { date, now, dayStart: time(b.dayStart, DAY_DEFAULTS.dayStart), dayEnd: time(b.dayEnd, DAY_DEFAULTS.dayEnd), items, goals },
+    ctx: { date, now, today: b.today === true, dayStart: time(b.dayStart, DAY_DEFAULTS.dayStart), dayEnd: time(b.dayEnd, DAY_DEFAULTS.dayEnd), items, goals },
     history: readHistory(b.history, DAY_MESSAGE_MAX),
     message,
   }

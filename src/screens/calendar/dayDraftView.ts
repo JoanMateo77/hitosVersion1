@@ -84,7 +84,7 @@ function joinNames(names: string[]): string {
 
 /**
  * Notas de una tarjeta del borrador: con qué va a la vez (todo el grupo en una
- * línea), si es exclusiva y si quedó fuera de su momento del día.
+ * línea), si es exclusiva, si quedó fuera de su momento del día y si pasó su plazo.
  */
 export function cardNotes(item: DayItem, placed: PlacedItem, byRef: Map<string, DayItem>): string[] {
   const together = placed.overlapsWith.flatMap((ref) => byRef.get(ref)?.title ?? [])
@@ -92,6 +92,7 @@ export function cardNotes(item: DayItem, placed: PlacedItem, byRef: Map<string, 
     ...(together.length > 0 ? [`A la vez con ${joinNames(together)}`] : []),
     ...(item.solo ? ['Solo para ti'] : []),
     ...(placed.outsideWindow ? ['Fuera de su momento'] : []),
+    ...(placed.afterDeadline && item.before ? [`No cupo antes de las ${formatTime12(item.before)}`] : []),
   ]
 }
 
