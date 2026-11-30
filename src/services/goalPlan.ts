@@ -99,5 +99,6 @@ export async function requestDayPlan(ctx: DayAiContext, history: ChatTurn[], mes
     questions: data.questions ?? [],
     assumptions: data.assumptions ?? [],
     limits: data.limits ?? null,
+    wantsChange: data.wantsChange === true,
   }
 }

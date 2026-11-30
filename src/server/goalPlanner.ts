@@ -28,7 +28,7 @@ import {
 } from '../domain/coachChat.js'
 import type { ChatContext, ChatTurn, CoachReply, CriterionOption } from '../domain/coachChat.js'
 import { COACH_SYSTEM } from '../domain/planningMethod.js'
-import { DAY_RESPONSE_SCHEMA, DAY_SYSTEM, buildDayPrompt, parseDayReply } from '../domain/dayPlanAi.js'
+import { DAY_NO_CHANGE_REPLY, DAY_REPAIR_NOTE, DAY_RESPONSE_SCHEMA, DAY_SYSTEM, buildDayPrompt, changesDay, parseDayReply } from '../domain/dayPlanAi.js'
 import type { DayAiContext, DayAiReply } from '../domain/dayPlanAi.js'
 import { buildTypePrompt, parseTypeSuggestion, typeResponseSchema } from '../domain/goalType.js'
 import type { GoalTypeSuggestion } from '../domain/goalType.js'
@@ -56,7 +56,7 @@ const TEMPLATE_CATALOG = TEMPLATES.map(({ key, label, description }) => ({ key, 
 /** La corrección es una mejora opcional: no puede alargar la espera tanto como el plan. */
 const REPAIR_BUDGET_MS = 15_000
 
-export function createGoalPlanner(chain: ModelChain): GoalPlanner {
+export function createGoalPlanner(chain: ModelChain, log: (line: string) => void = (line) => console.warn(line)): GoalPlanner {
   /** Una llamada con JSON forzado por esquema, recorriendo la cadena de modelos. */
   const call = <T>(
     prompt: string,
@@ -101,7 +101,25 @@ export function createGoalPlanner(chain: ModelChain): GoalPlanner {
       call(buildTypePrompt(title, why, TEMPLATE_CATALOG), typeResponseSchema(TEMPLATE_KEYS), (raw) =>
         parseTypeSuggestion(raw, TEMPLATE_KEYS),
       ),
-    day: (ctx, history, message) =>
-      call(buildDayPrompt(ctx, history, message), DAY_RESPONSE_SCHEMA, (raw) => parseDayReply(raw, ctx), undefined, DAY_SYSTEM),
+    day: (ctx, history, message) => planDayTurn(ctx, history, message),
+  }
+
+  /**
+   * Un turno de agenda. Si la IA dice que cambia algo y el día queda igual, se
+   * le pide UNA corrección; si tampoco cambia nada, la respuesta lo dice en vez
+   * de dar por hecho un cambio que la persona no va a ver.
+   */
+  async function planDayTurn(ctx: DayAiContext, history: ChatTurn[], message: string): Promise<DayAiReply> {
+    const prompt = buildDayPrompt(ctx, history, message)
+    const parse = (raw: unknown) => parseDayReply(raw, ctx)
+    const first = await call(prompt, DAY_RESPONSE_SCHEMA, parse, undefined, DAY_SYSTEM)
+    if (!first.wantsChange || changesDay(ctx, first)) return first
+    const second = await call(`${prompt}\n${DAY_REPAIR_NOTE}`, DAY_RESPONSE_SCHEMA, parse, REPAIR_BUDGET_MS, DAY_SYSTEM).catch(() => null)
+    if (second && (!second.wantsChange || changesDay(ctx, second))) {
+      log('[day] turno sin efecto: corregido')
+      return second
+    }
+    log('[day] turno sin efecto: sin corregir')
+    return { ...first, reply: DAY_NO_CHANGE_REPLY, assumptions: [] }
   }
 }

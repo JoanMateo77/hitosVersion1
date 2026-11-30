@@ -3,9 +3,10 @@
  * respuesta. La IA SOLO entiende el texto (qué actividades, fija o flexible,
  * duración, momento, modo de atención); ubicar y detectar choques lo hace
  * dayPlan.ts. Corre en el servidor: imports relativos con .js.
- * Spec: docs/superpowers/specs/2026-11-07-ia-organizar-dia-design.md §4
+ * Specs: docs/superpowers/specs/2026-11-07-ia-organizar-dia-design.md §4 y
+ * 2026-11-30-organizar-dia-fiabilidad-design.md
  */
-import { ATTENTION_MODES, DAY_AREAS, DAY_DEFAULTS, DAY_WINDOWS, type AttentionMode, type DayArea, type DayItem, type DayWindow } from './dayPlan.js'
+import { ATTENTION_MODES, DAY_AREAS, DAY_DEFAULTS, DAY_WINDOWS, planDay, type AttentionMode, type DayArea, type DayItem, type DayWindow, type PlacedItem } from './dayPlan.js'
 import type { ChatTurn } from './coachChat.js'
 import { timeToMinutes } from './clock.js'
 import { asData } from './promptData.js'
@@ -14,6 +15,8 @@ import { honestReply } from './honestReply.js'
 export interface DayAiContext {
   date: string
   now: string
+  /** La fecha es hoy: nada flexible se ubica antes de `now`. */
+  today: boolean
   dayStart: string
   dayEnd: string
   /** Lo que ya hay en el día y el borrador actual (ítems 'new:N'). */
@@ -33,7 +36,16 @@ export interface DayAiReply {
   questions: Array<{ text: string; options: string[] }>
   assumptions: string[]
   limits: DayLimits | null
+  /** La persona pidió agregar, mover, quitar o cambiar algo en este turno. */
+  wantsChange: boolean
 }
+
+/** Respuesta cuando la IA dijo que cambiaba algo y, aun tras corregirla, no cambió nada. */
+export const DAY_NO_CHANGE_REPLY = 'No logré aplicar ese cambio. ¿Me lo dices de otra forma? Por ejemplo: «almuerzo de 12 a 2».'
+
+/** Nota que acompaña al segundo intento cuando el primero no cambió nada. */
+export const DAY_REPAIR_NOTE =
+  '<correccion>Tu respuesta anterior decía que cambiabas algo, pero "items", "removed" y "limits" no cambiaron nada del día. Devuelve en "items" cada actividad que la persona pidió agregar o cambiar, con todos sus campos. Si de verdad no hay nada que cambiar, pon wantsChange=false y explícalo en reply.</correccion>'
 
 export const DAY_MESSAGE_MAX = 1500
 export const DAY_MAX_ITEMS = 20
@@ -66,6 +78,8 @@ const ITEM_SCHEMA = {
     untimed: { type: 'BOOLEAN' },
     together: { type: 'STRING' },
     solo: { type: 'BOOLEAN' },
+    early: { type: 'BOOLEAN' },
+    before: { type: 'STRING' },
     area: { type: 'STRING', enum: [...DAY_AREAS] },
   },
   // durationMin obligatoria: sin ella los modelos rápidos la omiten aunque la
@@ -89,9 +103,11 @@ export const DAY_RESPONSE_SCHEMA = {
     assumptions: { type: 'ARRAY', items: { type: 'STRING' } },
     removed: { type: 'ARRAY', items: { type: 'STRING' } },
     limits: { type: 'OBJECT', properties: { start: { type: 'STRING' }, end: { type: 'STRING' } }, required: ['start', 'end'] },
+    wantsChange: { type: 'BOOLEAN' },
   },
   // limits obligatorio: así el modelo lo revisa en cada turno (vacío si no hay).
-  required: ['reply', 'items', 'questions', 'assumptions', 'removed', 'limits'],
+  // wantsChange obligatorio: permite detectar un turno que dice cambiar y no cambia.
+  required: ['reply', 'items', 'questions', 'assumptions', 'removed', 'limits', 'wantsChange'],
 } as const
 
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -105,11 +121,21 @@ function weekdayOf(dateISO: string): string {
   return Number.isNaN(d.getTime()) ? '' : WEEKDAYS[d.getUTCDay()]
 }
 
-function itemLine(i: DayItem): string {
-  const when = i.untimed ? 'sin hora' : (i.start ?? 'sin hora definida')
+/** Dónde quedó un ítem en el día que ve la persona. */
+function whenOf(i: DayItem, placed: PlacedItem | undefined): string {
+  if (i.untimed) return 'sin hora'
+  if (i.fixed && i.start) return i.start
+  if (placed) return `queda ${placed.start}–${placed.end}`
+  return i.source === 'new' ? 'no cabe' : 'sin hora definida'
+}
+
+function itemLine(i: DayItem, placed: PlacedItem | undefined): string {
+  const when = whenOf(i, placed)
   const kind = i.fixed ? 'fija' : 'flexible'
   const extra = [
     i.window && `momento ${i.window}`,
+    i.early && 'temprano',
+    i.before && `antes de ${i.before}`,
     i.goalId && `meta ${asData(i.goalId, MAX_ID)}`,
     i.together && `grupo ${asData(i.together, MAX_GROUP)}`,
     i.solo && 'exclusivo',
@@ -121,12 +147,16 @@ function itemLine(i: DayItem): string {
 
 const RULES = [
   'Reglas:',
-  '- En "items" devuelve solo lo nuevo (ref "new:N" con un número que no esté en <dia_actual>) y lo que cambia (con su mismo ref). Lo que no menciones se queda igual.',
+  '- En "items" devuelve solo lo nuevo (ref "new" a secas: la app le pone número) y lo que cambia (con su mismo ref de <dia_actual>). Nunca uses el ref de una actividad para otra distinta. Lo que no menciones se queda igual.',
+  '- wantsChange=true si en este mensaje la persona pide agregar, mover, quitar o cambiar algo; false si solo pregunta, agradece o pide algo que no se puede hacer aquí. Con wantsChange=true, el cambio TIENE que estar en "items", "removed" o "limits": lo que solo dices en reply no existe.',
+  '- En <dia_actual>, "queda HH:MM–HH:MM" es dónde ubicó la app cada actividad flexible y "no cabe" es que no encontró hueco. Úsalo para responder dónde quedó algo ("¿dónde queda el gimnasio?") y para saber qué va antes de qué. No copies esa hora en start: start es solo para una hora que dio la persona.',
   '- Si la persona pide quitar algo del borrador (ref "new:N"), pon su ref en "removed". Lo que ya existía en el día no se puede quitar desde aquí.',
   '- fixed=true solo si tiene hora exacta que no se mueve ("a las 4", "de 9 a 11", "recoger a los niños a las 4", citas, reuniones). "Quiero", "avanzar", "en algún momento" son flexibles (fixed=false, sin start).',
   '- "Por la mañana/tarde/noche" es window (morning/afternoon/evening), no una hora.',
   '- start y end en formato HH:MM de 24 horas; si la persona da un rango ("de 9 a 11") pon start y end. durationMin SIEMPRE, en minutos (de "9 a 11" son 120); si la persona no la dijo, estímala y anótala en "assumptions".',
-  '- Ejemplo: "reunión de 9 a 11" → {"ref":"new:1","title":"Reunión","fixed":true,"start":"09:00","end":"11:00","durationMin":120,"mode":"focus","untimed":false}.',
+  '- Ejemplo: "reunión de 9 a 11" → {"ref":"new","title":"Reunión","fixed":true,"start":"09:00","end":"11:00","durationMin":120,"mode":"focus","untimed":false}.',
+  '- Un rato apartado también es una actividad nueva y fija, aunque llegue como corrección de lo ya propuesto ("de 12 a 2 almuerzo y descanso", "de 3 a 4 no puedo", "déjame libre la primera hora"). Ejemplo: "me gusta, pero de 12 a 2 almuerzo y descanso" → wantsChange=true e items [{"ref":"new","title":"Almuerzo y descanso","fixed":true,"start":"12:00","end":"14:00","durationMin":120,"mode":"routine","solo":true,"untimed":false,"area":"bienestar"}]. Siempre con solo=true: en ese rato no va nada más. La app corre lo demás alrededor: no devuelvas las otras actividades.',
+  '- early=true cuando la persona pide que algo flexible vaya primero o más temprano sin dar hora ("más temprano", "primero", "lo antes posible", "es urgente", "de primeras"); early=false si pide lo contrario. before en HH:MM de 24 horas cuando da un plazo ("antes de las 3", "tiene que salir antes del mediodía", "a más tardar a las 5"); before "" para quitarlo. Ejemplo: "el crédito debe ser más temprano porque debo enviarlo" → devuelve esa actividad con su mismo ref y early=true. Algo con early o before ocupa un lugar en el día: va con untimed=false.',
   '- untimed=true SOLO para pendientes sueltos y cortos que la persona hará "cuando pueda" (llamar, pagar, enviar algo). Todo lo que ocupa un bloque de tiempo (gimnasio, estudio, trabajo, traslados, comidas) va con untimed=false aunque no tenga hora.',
   '- Si la persona da contexto de cuándo ("después de la reunión", "al trabajo", "antes de dormir"), tradúcelo a window (un traslado al trabajo suele ser morning).',
   '- mode: focus (pide toda la atención: reunión, estudiar, escribir, llamada), physical (ocupa el cuerpo y deja libre el oído: gimnasio, manejar, caminar, cocinar), routine (mecánica: lavar platos, ordenar), audio (solo escuchar: pódcast, audiolibro).',
@@ -143,17 +173,20 @@ const RULES = [
   '- Los hábitos (refs "habit:…") son recordatorios cortos que caben entre cualquier cosa: nunca los devuelvas en "items" salvo que la persona pida cambiar ese hábito por su nombre.',
   `- Preguntas: máximo ${DAY_MAX_QUESTIONS}, en un solo turno, cada una con 2 a ${MAX_OPTIONS} opciones cortas. Pregunta solo lo que falta y cambia el día. Pregunta SIEMPRE la duración de un bloque de trabajo profundo sin duración (tesis, estudio, proyecto). Nunca preguntes lo que la persona ya dijo.`,
   '- Si hay un supuesto razonable (duración de una comida, de un traslado), úsalo y escríbelo en "assumptions" ("Supuse 1 h para el gimnasio") en vez de preguntar.',
-  '- reply: 1 a 3 frases como propuesta ("Te propongo…", "Quedaría…") que digan qué juntaste o dejaste exclusivo y por qué, con la razón de la persona ("Junté la auditoría con los hallazgos porque los agentes trabajan mientras tú avanzas; dejé la demo sola para que la leas con calma"). Todavía nada está guardado: nunca digas que ya programaste, agendaste, agregaste o guardaste algo. Lo que digas que juntaste debe coincidir con los together que devuelves. Nunca menciones refs ni ids de grupo ("new:1", "g1"): nombra las actividades. Sin listas ni horas inventadas. Si mencionas una hora, en formato de 12 horas ("7:00 pm").',
+  '- reply: 1 a 3 frases como propuesta ("Te propongo…", "Quedaría…") que digan qué juntaste o dejaste exclusivo y por qué, con la razón de la persona ("Junté la auditoría con los hallazgos porque los agentes trabajan mientras tú avanzas; dejé la demo sola para que la leas con calma"). Todavía nada está guardado: nunca digas que ya programaste, agendaste, agregaste o guardaste algo. Lo que digas que juntaste debe coincidir con los together que devuelves, y todo cambio que nombres debe estar en "items", "removed" o "limits". Si te preguntan dónde quedó algo, responde con la hora de <dia_actual>. Nunca menciones refs ni ids de grupo ("new:1", "g1"): nombra las actividades. Sin listas ni horas que no estén en <dia_actual> o en lo que dijo la persona. Si mencionas una hora, en formato de 12 horas ("7:00 pm").',
 ]
 
 export function buildDayPrompt(ctx: DayAiContext, history: ChatTurn[], message: string): string {
   const goals = ctx.goals.slice(0, 20).map((g) => `- ${asData(g.id, MAX_ID)} | ${asData(g.title, 80)}`)
   const turns = history.map((t) => (t.role === 'user' ? `<persona>${asData(t.text, DAY_MESSAGE_MAX)}</persona>` : `<asistente>${asData(t.text, 600)}</asistente>`))
+  // El mismo cálculo que ve la persona en pantalla: así la IA sabe dónde quedó cada cosa.
+  const plan = planDay({ items: ctx.items, nowMin: ctx.today ? timeToMinutes(ctx.now) : null, dayStart: ctx.dayStart, dayEnd: ctx.dayEnd })
+  const placedByRef = new Map(plan.placed.map((p) => [p.ref, p]))
   return [
     `<hoy>fecha ${ctx.date} (${weekdayOf(ctx.date)}), hora actual ${ctx.now}</hoy>`,
     `<limites>el día va de ${ctx.dayStart} a ${ctx.dayEnd}</limites>`,
     `<metas>\n${goals.length > 0 ? goals.join('\n') : '(ninguna)'}\n</metas>`,
-    `<dia_actual>\n${ctx.items.length > 0 ? ctx.items.map(itemLine).join('\n') : '(vacío)'}\n</dia_actual>`,
+    `<dia_actual>\n${ctx.items.length > 0 ? ctx.items.map((i) => itemLine(i, placedByRef.get(i.ref))).join('\n') : '(vacío)'}\n</dia_actual>`,
     turns.length > 0 ? `<conversacion>\n${turns.join('\n')}\n</conversacion>` : '',
     `<mensaje>${asData(message, DAY_MESSAGE_MAX)}</mensaje>`,
     ...RULES,
@@ -211,6 +244,8 @@ function mergeItem(raw: Record<string, unknown>, base: DayItem | undefined, ref:
   let together = base?.together ?? null
   if ('together' in raw) together = raw.together === null || raw.together === '' ? null : (readGroup(raw.together) ?? together)
   const solo = typeof raw.solo === 'boolean' ? raw.solo : base?.solo === true
+  const early = typeof raw.early === 'boolean' ? raw.early : base?.early === true
+  const before = 'before' in raw ? readTime(raw.before) : (base?.before ?? null)
   let goalId = base?.goalId ?? null
   if (isNew && 'goalId' in raw) goalId = typeof raw.goalId === 'string' && goalIds.has(raw.goalId) ? raw.goalId : null
   const merged: DayItem = {
@@ -228,12 +263,17 @@ function mergeItem(raw: Record<string, unknown>, base: DayItem | undefined, ref:
     together: solo ? null : together,
     // Solo lo nuevo lleva área: lo existente ya tiene su color (meta, hábito, evento).
     ...(isNew ? { area: 'area' in raw ? readArea(raw.area) : (base?.area ?? null) } : {}),
-    // Lo que tiene meta, momento del día u hora fija ocupa tiempo: nunca es tarea suelta.
-    untimed: isNew ? raw.untimed === true && !fixed && !window && !goalId : (base as DayItem).untimed,
+    // Lo que tiene meta, momento del día, hora fija, orden o plazo ocupa tiempo: nunca es tarea suelta.
+    untimed: isNew ? raw.untimed === true && !fixed && !window && !goalId && !early && !before : (base as DayItem).untimed,
   }
   // "solo" solo aparece cuando vale: un ítem sin la marca queda igual que antes.
   if (solo) merged.solo = true
   else delete merged.solo
+  // Orden y plazo solo valen para lo flexible: lo fijo ya tiene su hora.
+  if (early && !fixed) merged.early = true
+  else delete merged.early
+  if (before && !fixed) merged.before = before
+  else delete merged.before
   return merged
 }
 
@@ -310,6 +350,9 @@ export function readDayItem(v: unknown): DayItem | null {
     untimed: v.untimed === true,
   }
   if (v.solo === true) item.solo = true
+  if (v.early === true && !item.fixed) item.early = true
+  const before = readTime(v.before)
+  if (before && !item.fixed) item.before = before
   if (item.source === 'new') item.area = readArea(v.area)
   if ('originalStart' in v) item.originalStart = readTime(v.originalStart)
   if ('originalEnd' in v) item.originalEnd = readTime(v.originalEnd)
@@ -332,15 +375,32 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
 
   const returned = new Map<string, DayItem>()
   let newCount = ctx.items.filter((i) => i.source === 'new').length
+  const usedRefs = new Set([...byRef.keys(), ...rawItems.map((r) => r.ref).filter((r): r is string => typeof r === 'string')])
+  const freeRef = () => {
+    let n = 1
+    while (usedRefs.has(`new:${n}`)) n += 1
+    usedRefs.add(`new:${n}`)
+    return `new:${n}`
+  }
   for (const r of rawItems) {
-    if (!validRef(r.ref) || returned.has(r.ref)) continue
-    const base = byRef.get(r.ref)
+    let ref = r.ref
+    let base = typeof ref === 'string' ? byRef.get(ref) : undefined
+    // Los modelos reutilizan refs: una actividad nueva con el ref de otra del
+    // borrador (o repetido en la misma respuesta) la borraría. Recibe un ref
+    // libre. Costo asumido: renombrar algo con un título sin ninguna palabra en
+    // común lo agrega como actividad aparte en vez de renombrarlo.
+    const reusesRef = (base?.source === 'new' && isOtherActivity(r.title, base.title)) || (!base && typeof ref === 'string' && returned.has(ref) && NEW_REF.test(ref))
+    if (ref === 'new' || reusesRef) {
+      ref = freeRef()
+      base = undefined
+    }
+    if (!validRef(ref) || returned.has(ref)) continue
     // Tope de ítems nuevos: los del borrador ya cuentan; editarlos no suma.
     if (!base && newCount >= DAY_MAX_ITEMS) continue
-    const merged = mergeItem(r, base, r.ref, goalIds)
+    const merged = mergeItem(r, base, ref, goalIds)
     if (!merged) continue
     if (!base) newCount += 1
-    returned.set(r.ref, merged)
+    returned.set(ref, merged)
     const guessed = givenDuration(r) === null && base?.durationMin === undefined
     const named = assumptions.some((a) => a.toLowerCase().includes(merged.title.toLowerCase()))
     if (guessed && !named && assumptions.length < MAX_ASSUMPTIONS) {
@@ -361,5 +421,38 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
     questions: readQuestions(raw.questions),
     assumptions,
     limits: readLimits(raw.limits),
+    wantsChange: raw.wantsChange === true,
   }
+}
+
+/** Palabras con contenido de un título, sin tildes ni mayúsculas. */
+function titleWords(title: string): Set<string> {
+  const plain = title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  return new Set(plain.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3))
+}
+
+/** true si el título que trae la IA no comparte ninguna palabra con el del ítem que dice editar. */
+function isOtherActivity(rawTitle: unknown, baseTitle: string): boolean {
+  const next = titleWords(clean(rawTitle, 80))
+  if (next.size === 0) return false
+  const prev = titleWords(baseTitle)
+  return ![...next].some((w) => prev.has(w))
+}
+
+/** Un ítem sin los campos vacíos y con las claves en orden, para comparar dos versiones. */
+function canonical(item: DayItem): string {
+  const filled = Object.entries(item).filter(([, v]) => v !== null && v !== undefined && v !== false)
+  return JSON.stringify(filled.sort(([a], [b]) => a.localeCompare(b)))
+}
+
+/**
+ * true si la respuesta cambia algo que la persona vería: actividades, límites
+ * del día o preguntas. Sirve para detectar un "Entendido, aparté…" que no hizo nada.
+ */
+export function changesDay(ctx: DayAiContext, reply: DayAiReply): boolean {
+  if (reply.questions.length > 0) return true
+  const limits = applyLimits(ctx, reply.limits)
+  if (limits.dayStart !== ctx.dayStart || limits.dayEnd !== ctx.dayEnd) return true
+  const before = new Map(ctx.items.map((i) => [i.ref, canonical(i)]))
+  return reply.items.length !== before.size || reply.items.some((i) => before.get(i.ref) !== canonical(i))
 }

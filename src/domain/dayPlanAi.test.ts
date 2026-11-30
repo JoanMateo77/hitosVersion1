@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DayItem } from '@/domain/dayPlan'
-import { DAY_RESPONSE_SCHEMA, DAY_SYSTEM, applyLimits, buildDayPrompt, parseDayReply, readDayItem, type DayAiContext } from '@/domain/dayPlanAi'
+import { DAY_RESPONSE_SCHEMA, DAY_SYSTEM, applyLimits, buildDayPrompt, changesDay, parseDayReply, readDayItem, type DayAiContext } from '@/domain/dayPlanAi'
 
 const session: DayItem = {
   ref: 'session:k1',
@@ -20,6 +20,7 @@ const session: DayItem = {
 const ctx = (over: Partial<DayAiContext> = {}): DayAiContext => ({
   date: '2026-11-09',
   now: '08:15',
+  today: true,
   dayStart: '06:00',
   dayEnd: '22:00',
   items: [session],
@@ -181,7 +182,7 @@ describe('parseDayReply', () => {
 
   it('keeps the group of an item the AI returned without the field', () => {
     const draft = (ref: string) => ({ ...session, ref, source: 'new' as const, goalId: null, together: 'g1' })
-    const r = parseDayReply(reply({ items: [{ ref: 'new:1', title: 'Otra' }] }), ctx({ items: [draft('new:1'), draft('new:2')] }))
+    const r = parseDayReply(reply({ items: [{ ref: 'new:1', title: 'Inglés oral' }] }), ctx({ items: [draft('new:1'), draft('new:2')] }))
     expect(r?.items.every((i) => i.together === 'g1')).toBe(true)
   })
 
@@ -426,5 +427,110 @@ describe('applyLimits', () => {
 
   it('ignores a start that would land after the current end', () => {
     expect(applyLimits({ dayStart: '06:00', dayEnd: '17:30' }, { start: '18:00', end: null })).toEqual({ dayStart: '06:00', dayEnd: '17:30' })
+  })
+})
+
+describe('refs of new items', () => {
+  const draft = (ref: string, title: string): DayItem => ({ ...session, ref, source: 'new', title, goalId: null, start: null, originalStart: undefined })
+  const report = draft('new:1', 'Escribir el informe')
+
+  it('gives a free ref to an item sent as plain "new"', () => {
+    const r = parseDayReply(reply({ items: [newItem({ ref: 'new', title: 'Almuerzo' }), newItem({ ref: 'new', title: 'Siesta' })] }), ctx({ items: [report] }))
+    expect(r?.items.map((i) => [i.ref, i.title])).toEqual([
+      ['new:1', 'Escribir el informe'],
+      ['new:2', 'Almuerzo'],
+      ['new:3', 'Siesta'],
+    ])
+  })
+
+  it('does not overwrite a draft item when the AI reuses its ref for another activity', () => {
+    const r = parseDayReply(reply({ items: [newItem({ ref: 'new:1', title: 'Almuerzo y descanso', start: '12:00' })] }), ctx({ items: [report] }))
+    expect(r?.items.map((i) => [i.ref, i.title])).toEqual([
+      ['new:1', 'Escribir el informe'],
+      ['new:2', 'Almuerzo y descanso'],
+    ])
+  })
+
+  it('still edits a draft item whose new title shares a word', () => {
+    const r = parseDayReply(reply({ items: [newItem({ ref: 'new:1', title: 'Informe del proyecto', fixed: false, start: undefined })] }), ctx({ items: [report] }))
+    expect(r?.items.map((i) => [i.ref, i.title])).toEqual([['new:1', 'Informe del proyecto']])
+  })
+
+  it('keeps both items when the AI repeats a fresh ref in one reply', () => {
+    const r = parseDayReply(reply({ items: [newItem({ ref: 'new:5', title: 'Almuerzo' }), newItem({ ref: 'new:5', title: 'Siesta' })] }), ctx({ items: [] }))
+    expect(r?.items.map((i) => i.title)).toEqual(['Almuerzo', 'Siesta'])
+    expect(new Set(r?.items.map((i) => i.ref)).size).toBe(2)
+  })
+})
+
+describe('early and before', () => {
+  const draft: DayItem = { ...session, ref: 'new:1', source: 'new', title: 'Solicitar el crédito', goalId: null, start: null, originalStart: undefined }
+
+  it('reads early and before for a flexible item and keeps them when the field is absent', () => {
+    const first = parseDayReply(reply({ items: [{ ref: 'new:1', early: true, before: '15:00' }] }), ctx({ items: [draft] }))
+    expect(first?.items[0]).toMatchObject({ early: true, before: '15:00' })
+    const second = parseDayReply(reply({ items: [{ ref: 'new:1', durationMin: 45 }] }), ctx({ items: first?.items ?? [] }))
+    expect(second?.items[0]).toMatchObject({ early: true, before: '15:00', durationMin: 45 })
+  })
+
+  it('clears before with an empty value and ignores both on a fixed item', () => {
+    const cleared = parseDayReply(reply({ items: [{ ref: 'new:1', early: false, before: '' }] }), ctx({ items: [{ ...draft, early: true, before: '15:00' }] }))
+    expect(cleared?.items[0].early).toBeUndefined()
+    expect(cleared?.items[0].before).toBeUndefined()
+    const fixed = parseDayReply(reply({ items: [newItem({ ref: 'new', early: true, before: '15:00' })] }), ctx({ items: [] }))
+    expect(fixed?.items[0].early).toBeUndefined()
+    expect(fixed?.items[0].before).toBeUndefined()
+  })
+
+  it('gives a place in the day to a loose task asked to go early', () => {
+    const loose = { ...draft, untimed: true }
+    const r = parseDayReply(reply({ items: [{ ref: 'new:1', untimed: true, early: true }] }), ctx({ items: [loose] }))
+    expect(r?.items[0]).toMatchObject({ untimed: false, early: true })
+  })
+
+  it('survives the round trip through the client context', () => {
+    expect(readDayItem({ ...draft, early: true, before: '15:00' })).toMatchObject({ early: true, before: '15:00' })
+    expect(readDayItem({ ...draft, before: '3pm' })?.before).toBeUndefined()
+  })
+})
+
+describe('placed day in the prompt', () => {
+  it('tells the AI where the app placed each flexible item', () => {
+    const lunch: DayItem = { ...session, ref: 'new:1', source: 'new', title: 'Almuerzo', goalId: null, fixed: true, start: '12:00', durationMin: 120, originalStart: undefined }
+    const credit: DayItem = { ...session, ref: 'new:2', source: 'new', title: 'Crédito', goalId: null, start: null, durationMin: 30, early: true, originalStart: undefined }
+    const prompt = buildDayPrompt(ctx({ now: '11:50', items: [lunch, credit] }), [], 'dónde queda el crédito')
+    expect(prompt).toContain('new:1 | Almuerzo | 12:00 | 120 min | fija')
+    expect(prompt).toContain('new:2 | Crédito | queda 14:10–14:40 | 30 min | flexible | focus | temprano')
+  })
+
+  it('ignores the clock on a day that is not today', () => {
+    const task: DayItem = { ...session, ref: 'new:1', source: 'new', title: 'Crédito', goalId: null, start: null, originalStart: undefined }
+    expect(buildDayPrompt(ctx({ today: false, now: '11:50', items: [task] }), [], 'x')).toContain('queda 06:00–06:30')
+  })
+})
+
+describe('changesDay', () => {
+  const parsed = (over: Record<string, unknown>, c = ctx()) => parseDayReply(reply(over), c)!
+
+  it('is false when the reply leaves the day as it was', () => {
+    expect(changesDay(ctx(), parsed({ items: [], limits: { start: '06:00', end: '22:00' } }))).toBe(false)
+    expect(changesDay(ctx(), parsed({ items: [{ ref: 'session:k1' }] }))).toBe(false)
+  })
+
+  it('is true when it adds, edits, limits or asks', () => {
+    expect(changesDay(ctx(), parsed({}))).toBe(true)
+    expect(changesDay(ctx(), parsed({ items: [{ ref: 'session:k1', start: '20:00' }] }))).toBe(true)
+    expect(changesDay(ctx(), parsed({ items: [], limits: { start: '', end: '17:30' } }))).toBe(true)
+    expect(changesDay(ctx(), parsed({ items: [], questions: [{ text: '¿Cuánto dura?', options: ['1 h', '2 h'] }] }))).toBe(true)
+  })
+
+  it('is true when it removes a draft item', () => {
+    const c = ctx({ items: [{ ...session, ref: 'new:1', source: 'new', goalId: null }] })
+    expect(changesDay(c, parsed({ items: [], removed: ['new:1'] }, c))).toBe(true)
+  })
+
+  it('reads wantsChange only when the model sets it', () => {
+    expect(parsed({ wantsChange: true }).wantsChange).toBe(true)
+    expect(parsed({}).wantsChange).toBe(false)
   })
 })

@@ -22,6 +22,13 @@ describe('honestReply', () => {
     expect(honestReply('Te armo el camino paso a paso.')).toBe('Te armo el camino paso a paso.')
   })
 
+  it('covers the verbs the day planner uses for moving and blocking time', () => {
+    expect(honestReply('Entendido, aparté el tiempo de 12:00 pm a 2:00 pm.')).toBe('Entendido, propongo el tiempo de 12:00 pm a 2:00 pm.')
+    expect(honestReply('Adelanté el crédito y moví el gimnasio.')).toBe('Te propongo el crédito y propongo el gimnasio.')
+    expect(honestReply('He bloqueado la tarde.')).toBe('Te propongo la tarde.')
+    expect(honestReply('Te propongo el informe y fijé el taller a las 6:00 pm.')).toBe('Te propongo el informe y propongo el taller a las 6:00 pm.')
+  })
+
   it('does not touch words that only contain a claim verb', () => {
     expect(honestReply('Un camino bien organizado ayuda.')).toBe('Un camino bien organizado ayuda.')
   })
