@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type AnimationEvent as ReactAnimationEvent,
@@ -69,8 +70,10 @@ export function Sheet({
     onCloseRef.current = onClose
   })
 
+  // Antes del pintado: si no, un Escape justo después de que aparece un cambio
+  // consulta la guarda del render anterior y cierra sin preguntar.
   const guardRef = useRef(guard)
-  useEffect(() => {
+  useLayoutEffect(() => {
     guardRef.current = guard
   })
   const forceClose = useCallback(() => setClosing(true), [])
