@@ -42,7 +42,7 @@ const DEFAULTS: Record<string, Row> = {
   },
   goals: { status: 'active', last_reviewed_at: null, completed_at: null, ai_plan: null, ai_answers: [] },
   milestones: { done_at: null, target_date: null },
-  tasks: { status: 'pending', done_at: null, source: 'user' },
+  tasks: { status: 'pending', done_at: null, source: 'user', spent_seconds: 0, focus_started_at: null },
   notes: { pinned: false, archived_at: null, items: null, title: null },
   events: { done_at: null, notes: null },
   habits: { archived_at: null, paused_until: null, times_per_day: 1 },

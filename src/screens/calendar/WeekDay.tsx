@@ -5,6 +5,7 @@ import { nicheAccent } from '@/lib/nicheAccent'
 import { IconChevronRight } from '@/components/icons'
 import type { WeekDaySummary } from '@/screens/calendar/agendaItems'
 import { WEEKDAY_ABBR } from '@/domain/weekdays'
+import { dropTarget } from '@/domain/taskDrop'
 
 /**
  * Un día del acordeón de la semana: cabecera con fecha, resumen en dos
@@ -33,6 +34,7 @@ export function WeekDay({
   const bodyId = `wk-${day}`
   return (
     <section
+      data-drop={dropTarget(day, 'day')}
       className={`wk-day${today ? ' wk-day--today' : ''}${open ? ' wk-day--open' : ''}${selected ? ' wk-day--selected' : ''}`}
     >
       <button

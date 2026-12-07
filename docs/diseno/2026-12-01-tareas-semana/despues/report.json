@@ -1,0 +1,186 @@
+{
+  "label": "tareas-despues",
+  "generatedAt": "2026-12-07T00:12:13.646Z",
+  "routes": {
+    "calendario": {
+      "slug": "calendario",
+      "path": "/calendario",
+      "shots": [
+        {
+          "file": "calendario__390__claro.png",
+          "width": 390,
+          "theme": "claro",
+          "finalUrl": "/calendario",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "calendario__768__claro.png",
+          "width": 768,
+          "theme": "claro",
+          "finalUrl": "/calendario",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "calendario__1280__claro.png",
+          "width": 1280,
+          "theme": "claro",
+          "finalUrl": "/calendario",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "calendario__390__oscuro.png",
+          "width": 390,
+          "theme": "oscuro",
+          "finalUrl": "/calendario",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "calendario__768__oscuro.png",
+          "width": 768,
+          "theme": "oscuro",
+          "finalUrl": "/calendario",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "calendario__1280__oscuro.png",
+          "width": 1280,
+          "theme": "oscuro",
+          "finalUrl": "/calendario",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        }
+      ]
+    },
+    "hoy": {
+      "slug": "hoy",
+      "path": "/",
+      "shots": [
+        {
+          "file": "hoy__390__claro.png",
+          "width": 390,
+          "theme": "claro",
+          "finalUrl": "/",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "hoy__768__claro.png",
+          "width": 768,
+          "theme": "claro",
+          "finalUrl": "/",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "hoy__1280__claro.png",
+          "width": 1280,
+          "theme": "claro",
+          "finalUrl": "/",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "hoy__390__oscuro.png",
+          "width": 390,
+          "theme": "oscuro",
+          "finalUrl": "/",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "hoy__768__oscuro.png",
+          "width": 768,
+          "theme": "oscuro",
+          "finalUrl": "/",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        },
+        {
+          "file": "hoy__1280__oscuro.png",
+          "width": 1280,
+          "theme": "oscuro",
+          "finalUrl": "/",
+          "stillLoading": false,
+          "consoleErrors": [],
+          "pageErrors": [],
+          "failedRequests": [],
+          "httpErrors": [],
+          "blocked": [
+            "GET https://fonts.googleapis.com/css2"
+          ]
+        }
+      ]
+    }
+  }
+}

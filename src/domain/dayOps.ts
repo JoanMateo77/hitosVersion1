@@ -13,6 +13,10 @@ export interface DayOpExecutors {
   createTask(op: Op<'createTask'>): Promise<string>
   moveEvent(op: Op<'moveEvent'>): Promise<void>
   moveSession(op: Op<'moveSession'>): Promise<void>
+  /** Pone la tarea en el día del borrador, a `start` (null = sin hora). */
+  scheduleTask(op: Op<'scheduleTask'>): Promise<void>
+  /** Devuelve la tarea a la lista de esa semana, sin día ni hora. */
+  unscheduleTask(taskId: string, weekStart: string): Promise<void>
   /** `times: []` = quitar la excepción del día (vuelve a su horario de siempre). */
   moveHabit(op: Op<'moveHabit'>): Promise<void>
   deleteEvent(id: string): Promise<void>
@@ -38,6 +42,9 @@ async function runOne(op: DayOp, ex: DayOpExecutors): Promise<DoneOp> {
       return { op }
     case 'moveSession':
       await ex.moveSession(op)
+      return { op }
+    case 'scheduleTask':
+      await ex.scheduleTask(op)
       return { op }
     case 'moveHabit':
       await ex.moveHabit(op)
@@ -74,6 +81,10 @@ async function undoOne({ op, createdId }: DoneOp, ex: DayOpExecutors): Promise<v
       return
     case 'moveSession':
       await ex.moveSession({ ...op, start: op.prevStart, prevStart: op.start })
+      return
+    case 'scheduleTask':
+      if (op.fromWeek) await ex.unscheduleTask(op.taskId, op.fromWeek)
+      else await ex.scheduleTask({ ...op, start: op.prevStart, prevStart: op.start })
       return
     case 'moveHabit':
       await ex.moveHabit({ ...op, times: op.prevTimes ?? [], prevTimes: op.times })

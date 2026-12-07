@@ -5,6 +5,7 @@ import { listScheduleForUser } from '@/services/schedule'
 import { listSessionsInRange } from '@/services/sessions'
 import { globalStreak } from '@/domain/sessions'
 import { addDays, todayISO } from '@/lib/date'
+import { BREAK_RANGE, DEFAULT_BREAK_MIN, DEFAULT_FOCUS_MIN, FOCUS_RANGE, clampMinutes } from '@/domain/taskFocus'
 
 interface ProfileRow {
   id: string
@@ -18,6 +19,9 @@ interface ProfileRow {
   avatar_url?: string | null
   /** Opcional: si la migración 0017 no se aplicó aún, `select *` no la trae. */
   daily_digest_time?: string | null
+  /** Opcionales: si la migración 0023 no se aplicó aún, `select *` no las trae. */
+  focus_minutes?: number | null
+  break_minutes?: number | null
   created_at: string
 }
 
@@ -32,6 +36,8 @@ function mapProfile(row: ProfileRow): Profile {
     priorityGoalId: row.priority_goal_id ?? null,
     avatarUrl: row.avatar_url ?? null,
     dailyDigestTime: row.daily_digest_time ? row.daily_digest_time.slice(0, 5) : null,
+    focusMinutes: row.focus_minutes ?? DEFAULT_FOCUS_MIN,
+    breakMinutes: row.break_minutes ?? DEFAULT_BREAK_MIN,
     createdAt: row.created_at,
   }
 }
@@ -209,6 +215,29 @@ export async function setDailyDigestTime(userId: string, time: string | null): P
   if (error) {
     if (['42703', 'PGRST204'].includes(error.code)) {
       throw new Error('Falta aplicar la migración 0017 para el recordatorio diario.')
+    }
+    throw new Error(error.message)
+  }
+  return mapProfile(data as ProfileRow)
+}
+
+/** Tiempos del ciclo de enfoque de tareas. */
+export async function setFocusTimes(
+  userId: string,
+  times: { focusMinutes: number; breakMinutes: number },
+): Promise<Profile> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({
+      focus_minutes: clampMinutes(times.focusMinutes, FOCUS_RANGE),
+      break_minutes: clampMinutes(times.breakMinutes, BREAK_RANGE),
+    })
+    .eq('id', userId)
+    .select('*')
+    .single()
+  if (error) {
+    if (['42703', 'PGRST204'].includes(error.code)) {
+      throw new Error('Falta aplicar la migración 0023 para guardar los tiempos de enfoque.')
     }
     throw new Error(error.message)
   }

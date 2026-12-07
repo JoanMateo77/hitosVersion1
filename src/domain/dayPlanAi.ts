@@ -6,7 +6,7 @@
  * Specs: docs/superpowers/specs/2026-11-07-ia-organizar-dia-design.md §4 y
  * 2026-11-30-organizar-dia-fiabilidad-design.md
  */
-import { ATTENTION_MODES, DAY_AREAS, DAY_DEFAULTS, DAY_WINDOWS, planDay, type AttentionMode, type DayArea, type DayItem, type DayWindow, type PlacedItem } from './dayPlan.js'
+import { ATTENTION_MODES, DAY_AREAS, DAY_DEFAULTS, DAY_WINDOWS, freeMinutes, planDay, type AttentionMode, type DayArea, type DayItem, type DayWindow, type PlacedItem } from './dayPlan.js'
 import type { ChatTurn } from './coachChat.js'
 import { timeToMinutes } from './clock.js'
 import { asData } from './promptData.js'
@@ -22,7 +22,21 @@ export interface DayAiContext {
   /** Lo que ya hay en el día y el borrador actual (ítems 'new:N'). */
   items: DayItem[]
   goals: Array<{ id: string; title: string }>
+  /** Tareas de la semana sin día que la IA puede traer a este día. */
+  week?: WeekTaskContext[]
 }
+
+export interface WeekTaskContext {
+  id: string
+  title: string
+  durationMin: number | null
+  area: DayArea | null
+  /** Plazo 'YYYY-MM-DD'. */
+  due: string | null
+}
+
+/** Tope de tareas de la semana que viajan al prompt. */
+export const DAY_MAX_WEEK_TASKS = 30
 
 /** Límites del día que dio la persona ("de aquí a las 5:30"); null si no dio. */
 export interface DayLimits {
@@ -81,6 +95,8 @@ const ITEM_SCHEMA = {
     early: { type: 'BOOLEAN' },
     before: { type: 'STRING' },
     area: { type: 'STRING', enum: [...DAY_AREAS] },
+    due: { type: 'STRING' },
+    scope: { type: 'STRING', enum: ['day', 'week'] },
   },
   // durationMin obligatoria: sin ella los modelos rápidos la omiten aunque la
   // persona dé el rango ("de 9 a 11") y el día queda con 30 min por defecto.
@@ -133,6 +149,8 @@ function itemLine(i: DayItem, placed: PlacedItem | undefined): string {
   const when = whenOf(i, placed)
   const kind = i.fixed ? 'fija' : 'flexible'
   const extra = [
+    i.source === 'task' && (i.fromWeek ? 'tarea traída de <semana>' : 'tarea'),
+    i.due && `plazo ${i.due}`,
     i.window && `momento ${i.window}`,
     i.early && 'temprano',
     i.before && `antes de ${i.before}`,
@@ -150,7 +168,7 @@ const RULES = [
   '- En "items" devuelve solo lo nuevo (ref "new" a secas: la app le pone número) y lo que cambia (con su mismo ref de <dia_actual>). Nunca uses el ref de una actividad para otra distinta. Lo que no menciones se queda igual.',
   '- wantsChange=true si en este mensaje la persona pide agregar, mover, quitar o cambiar algo; false si solo pregunta, agradece o pide algo que no se puede hacer aquí. Con wantsChange=true, el cambio TIENE que estar en "items", "removed" o "limits": lo que solo dices en reply no existe.',
   '- En <dia_actual>, "queda HH:MM–HH:MM" es dónde ubicó la app cada actividad flexible y "no cabe" es que no encontró hueco. Úsalo para responder dónde quedó algo ("¿dónde queda el gimnasio?") y para saber qué va antes de qué. No copies esa hora en start: start es solo para una hora que dio la persona.',
-  '- Si la persona pide quitar algo del borrador (ref "new:N"), pon su ref en "removed". Lo que ya existía en el día no se puede quitar desde aquí.',
+  '- Si la persona pide quitar algo del borrador (ref "new:N" o una tarea "traída de <semana>"), pon su ref en "removed". Lo que ya existía en el día no se puede quitar desde aquí.',
   '- fixed=true solo si tiene hora exacta que no se mueve ("a las 4", "de 9 a 11", "recoger a los niños a las 4", citas, reuniones). "Quiero", "avanzar", "en algún momento" son flexibles (fixed=false, sin start).',
   '- "Por la mañana/tarde/noche" es window (morning/afternoon/evening), no una hora.',
   '- start y end en formato HH:MM de 24 horas; si la persona da un rango ("de 9 a 11") pon start y end. durationMin SIEMPRE, en minutos (de "9 a 11" son 120); si la persona no la dijo, estímala y anótala en "assumptions".',
@@ -166,7 +184,10 @@ const RULES = [
   '- solo=true para lo que la persona hace a mano y no comparte: "la debo hacer manual", "leerla yo", "un espacio exclusivo", "sin interrupciones". Lo exclusivo nunca va en un grupo.',
   '- "X y Y" a secas son dos cosas seguidas, no a la vez. Si la persona corrige qué va junto, devuelve las actividades afectadas con su nuevo together, o together null para sacarlas de un grupo.',
   '- limits: revisa en cada turno toda la conversación. Si la persona acotó el día en cualquier mensaje ("de aquí a las cinco y media", "hasta las 6", "desde las 2", "máximo 5:30", "después de esa hora no puedo"), pon limits.end y/o limits.start en HH:MM de 24 horas ("cinco y media de la tarde" = "17:30"; entiende los errores de tipeo, "5:430 pm" = "17:30"). Si nunca lo acotó, deja start y end vacíos (""). Un límite nuevo reemplaza al anterior.',
-  '- No opines si alcanza el tiempo ni recortes duraciones que dijo la persona: si algo no cabe, la app le pregunta y ella decide.',
+  '- Capacidad: la única cifra de tiempo libre que puedes citar es la de <capacidad>. Puedes elegir qué traer de <semana> para que quepa, pero nunca recortes una duración que dio la persona ni inventes otra cifra: si algo no cabe, la app le pregunta y ella decide.',
+  '- <semana> son tareas que la persona anotó para esta semana sin día. Si pide traer alguna a este día ("trae lo de la semana", "hoy hago el informe"), devuélvela en "items" con su mismo ref "task:…" de <semana> (título y duración de <semana>; si no tiene duración, estímala y anótala en "assumptions"). Nunca inventes un ref "task:" que no esté en <semana> o en <dia_actual>. Si una tarea de <semana> vence hoy o antes, propónla primero con early=true.',
+  '- due: plazo de una tarea nueva en formato YYYY-MM-DD si la persona lo da ("para el viernes"); calcula la fecha con <hoy>. Si no lo da, "".',
+  '- scope "week" para lo que la persona quiere hacer esta semana sin decidir el día ("esta semana tengo que…", "en algún momento de la semana"): va con untimed=true y no ocupa este día. En cualquier otro caso, scope "day" o vacío.',
   '- area: el área de vida de cada actividad nueva, para darle color: salud (cuerpo, ejercicio, médico, comida), finanzas (pagos, banco, compras, trámites de dinero), carrera (trabajo, clientes, estudios formales, planear el trabajo), aprendizaje (idiomas, cursos, lecturas, practicar algo), relaciones (familia, amigos, pareja, llamadas), creatividad (proyectos propios, apps, música, escribir), bienestar (casa, orden, descanso, planear la vida, mantenimiento como revisar la moto). Elige la más cercana; nunca la dejes vacía.',
   '- goalId: solo si la actividad es claramente trabajo de una de <metas> (usa su id exacto).',
   '- No toques lo que ya existía salvo que la persona lo pida.',
@@ -180,19 +201,30 @@ export function buildDayPrompt(ctx: DayAiContext, history: ChatTurn[], message: 
   const goals = ctx.goals.slice(0, 20).map((g) => `- ${asData(g.id, MAX_ID)} | ${asData(g.title, 80)}`)
   const turns = history.map((t) => (t.role === 'user' ? `<persona>${asData(t.text, DAY_MESSAGE_MAX)}</persona>` : `<asistente>${asData(t.text, 600)}</asistente>`))
   // El mismo cálculo que ve la persona en pantalla: así la IA sabe dónde quedó cada cosa.
-  const plan = planDay({ items: ctx.items, nowMin: ctx.today ? timeToMinutes(ctx.now) : null, dayStart: ctx.dayStart, dayEnd: ctx.dayEnd })
+  const nowMin = ctx.today ? timeToMinutes(ctx.now) : null
+  const plan = planDay({ items: ctx.items, nowMin, dayStart: ctx.dayStart, dayEnd: ctx.dayEnd })
   const placedByRef = new Map(plan.placed.map((p) => [p.ref, p]))
+  const free = freeMinutes(plan, ctx.items, { nowMin, dayStart: ctx.dayStart, dayEnd: ctx.dayEnd })
+  const inDay = new Set(ctx.items.map((i) => i.ref))
+  const week = (ctx.week ?? []).filter((t) => !inDay.has(`task:${t.id}`)).slice(0, DAY_MAX_WEEK_TASKS).map(weekLine)
   return [
     `<hoy>fecha ${ctx.date} (${weekdayOf(ctx.date)}), hora actual ${ctx.now}</hoy>`,
     `<limites>el día va de ${ctx.dayStart} a ${ctx.dayEnd}</limites>`,
     `<metas>\n${goals.length > 0 ? goals.join('\n') : '(ninguna)'}\n</metas>`,
     `<dia_actual>\n${ctx.items.length > 0 ? ctx.items.map((i) => itemLine(i, placedByRef.get(i.ref))).join('\n') : '(vacío)'}\n</dia_actual>`,
+    `<capacidad>quedan ${free} min libres en el día con lo que hay ahora</capacidad>`,
+    `<semana>\n${week.length > 0 ? week.join('\n') : '(vacía)'}\n</semana>`,
     turns.length > 0 ? `<conversacion>\n${turns.join('\n')}\n</conversacion>` : '',
     `<mensaje>${asData(message, DAY_MESSAGE_MAX)}</mensaje>`,
     ...RULES,
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+function weekLine(t: WeekTaskContext): string {
+  const extra = [t.durationMin ? `${t.durationMin} min` : 'sin duración', t.due && `plazo ${t.due}`, t.area && `área ${t.area}`].filter(Boolean).join(' | ')
+  return `- ${asData(`task:${t.id}`, MAX_ID)} | ${asData(t.title, 80)} | ${extra}`
 }
 
 function readArea(v: unknown): DayArea | null {
@@ -226,8 +258,48 @@ function givenDuration(raw: Record<string, unknown>): number | null {
   return readDuration(raw.durationMin) ?? readDuration(rangeOf(raw.start, raw.end))
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Fecha 'YYYY-MM-DD' real (no "2026-02-31"); null si no lo es. */
+export function readDate(v: unknown): string | null {
+  if (typeof v !== 'string' || !ISO_DATE.test(v)) return null
+  const d = new Date(`${v}T12:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null
+}
+
+/** Lunes de la semana de una fecha ISO (la semana empieza el lunes, como en la app). */
+export function mondayOf(dateISO: string): string {
+  const d = new Date(`${dateISO}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
+/** Una tarea de <semana> como ítem del borrador, todavía sin lugar en el día. */
+function weekTaskItem(t: WeekTaskContext, date: string): DayItem {
+  return {
+    ref: `task:${t.id}`,
+    source: 'task',
+    title: t.title,
+    fixed: false,
+    start: null,
+    durationMin: t.durationMin ?? DAY_DEFAULTS.durationMin,
+    window: null,
+    mode: 'focus',
+    goalId: null,
+    together: null,
+    untimed: false,
+    due: t.due,
+    fromWeek: mondayOf(date),
+  }
+}
+
+interface MergeOptions {
+  goalIds: Set<string>
+  date: string
+}
+
 /** Une un ítem de la IA sobre su versión del contexto (o los valores por defecto). */
-function mergeItem(raw: Record<string, unknown>, base: DayItem | undefined, ref: string, goalIds: Set<string>): DayItem | null {
+function mergeItem(raw: Record<string, unknown>, base: DayItem | undefined, ref: string, { goalIds, date }: MergeOptions): DayItem | null {
   const isNew = !base || base.source === 'new'
   const title = isNew ? clean(raw.title, 80) || base?.title || '' : (base as DayItem).title
   if (!title) return null
@@ -264,7 +336,21 @@ function mergeItem(raw: Record<string, unknown>, base: DayItem | undefined, ref:
     // Solo lo nuevo lleva área: lo existente ya tiene su color (meta, hábito, evento).
     ...(isNew ? { area: 'area' in raw ? readArea(raw.area) : (base?.area ?? null) } : {}),
     // Lo que tiene meta, momento del día, hora fija, orden o plazo ocupa tiempo: nunca es tarea suelta.
-    untimed: isNew ? raw.untimed === true && !fixed && !window && !goalId && !early && !before : (base as DayItem).untimed,
+    untimed: isNew || base?.fromWeek ? raw.untimed === true && !fixed && !window && !goalId && !early && !before : (base as DayItem).untimed,
+  }
+  if (isNew) {
+    const due = 'due' in raw ? readDate(raw.due) : (base?.due ?? null)
+    if (due && due >= date) merged.due = due
+    else delete merged.due
+    // Lo de la semana no ocupa este día: queda como tarea sin hora y sin día.
+    if (raw.scope === 'week' || (!('scope' in raw) && base?.scope === 'week')) {
+      merged.scope = 'week'
+      merged.untimed = true
+      merged.fixed = false
+      merged.start = null
+    } else delete merged.scope
+    if (givenDuration(raw) === null && base?.durationMin === undefined) merged.durationGiven = false
+    else if (givenDuration(raw) !== null) delete merged.durationGiven
   }
   // "solo" solo aparece cuando vale: un ítem sin la marca queda igual que antes.
   if (solo) merged.solo = true
@@ -327,7 +413,7 @@ function readLimits(v: unknown): DayLimits | null {
   return { start, end }
 }
 
-const SOURCES = new Set(['new', 'event', 'session', 'habit'])
+const SOURCES = new Set(['new', 'event', 'session', 'habit', 'task'])
 
 /** Lee un ítem del contexto que manda el cliente; null si no tiene la forma de DayItem. */
 export function readDayItem(v: unknown): DayItem | null {
@@ -356,6 +442,15 @@ export function readDayItem(v: unknown): DayItem | null {
   if (item.source === 'new') item.area = readArea(v.area)
   if ('originalStart' in v) item.originalStart = readTime(v.originalStart)
   if ('originalEnd' in v) item.originalEnd = readTime(v.originalEnd)
+  const due = readDate(v.due)
+  if (due && (item.source === 'new' || item.source === 'task')) item.due = due
+  const fromWeek = readDate(v.fromWeek)
+  if (fromWeek && item.source === 'task') item.fromWeek = fromWeek
+  if (v.scope === 'week' && item.source === 'new') {
+    item.scope = 'week'
+    item.untimed = true
+  }
+  if (v.durationGiven === false && item.source === 'new') item.durationGiven = false
   return item
 }
 
@@ -365,9 +460,11 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
   const reply = honestReply(clean(raw.reply, 400))
   if (!reply) return null
   const byRef = new Map(ctx.items.map((i) => [i.ref, i]))
+  // Solo se puede traer una tarea de la semana que llegó en <semana>.
+  const weekByRef = new Map((ctx.week ?? []).slice(0, DAY_MAX_WEEK_TASKS).map((t) => [`task:${t.id}`, weekTaskItem(t, ctx.date)]))
   const rawItems = Array.isArray(raw.items) ? raw.items.filter(isRecord) : []
-  const validRef = (ref: unknown): ref is string => typeof ref === 'string' && (byRef.has(ref) || NEW_REF.test(ref))
-  const goalIds = new Set(ctx.goals.map((g) => g.id))
+  const validRef = (ref: unknown): ref is string => typeof ref === 'string' && (byRef.has(ref) || weekByRef.has(ref) || NEW_REF.test(ref))
+  const opts = { goalIds: new Set(ctx.goals.map((g) => g.id)), date: ctx.date }
 
   const assumptions = Array.isArray(raw.assumptions)
     ? raw.assumptions.map((a) => clean(a, 140)).filter(Boolean).slice(0, MAX_ASSUMPTIONS)
@@ -384,7 +481,7 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
   }
   for (const r of rawItems) {
     let ref = r.ref
-    let base = typeof ref === 'string' ? byRef.get(ref) : undefined
+    let base = typeof ref === 'string' ? (byRef.get(ref) ?? weekByRef.get(ref)) : undefined
     // Los modelos reutilizan refs: una actividad nueva con el ref de otra del
     // borrador (o repetido en la misma respuesta) la borraría. Recibe un ref
     // libre. Costo asumido: renombrar algo con un título sin ninguna palabra en
@@ -397,11 +494,12 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
     if (!validRef(ref) || returned.has(ref)) continue
     // Tope de ítems nuevos: los del borrador ya cuentan; editarlos no suma.
     if (!base && newCount >= DAY_MAX_ITEMS) continue
-    const merged = mergeItem(r, base, ref, goalIds)
+    const merged = mergeItem(r, base, ref, opts)
     if (!merged) continue
     if (!base) newCount += 1
     returned.set(ref, merged)
-    const guessed = givenDuration(r) === null && base?.durationMin === undefined
+    const weekTask = weekByRef.has(ref) && !byRef.has(ref) ? ctx.week?.find((t) => `task:${t.id}` === ref) : undefined
+    const guessed = givenDuration(r) === null && (base?.durationMin === undefined || (weekTask !== undefined && weekTask.durationMin === null))
     const named = assumptions.some((a) => a.toLowerCase().includes(merged.title.toLowerCase()))
     if (guessed && !named && assumptions.length < MAX_ASSUMPTIONS) {
       assumptions.push(`Supuse ${DAY_DEFAULTS.durationMin} min para ${merged.title}`)
@@ -411,13 +509,16 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
   // Lo que la IA no menciona queda igual (los modelos no siempre repiten la
   // lista entera); solo sale del borrador lo nuevo que pidió quitar en "removed".
   const removed = new Set(Array.isArray(raw.removed) ? raw.removed.filter((r): r is string => typeof r === 'string') : [])
-  const existing = ctx.items.filter((i) => i.source !== 'new').map((i) => returned.get(i.ref) ?? i)
+  const existing = ctx.items
+    .filter((i) => i.source !== 'new' && !(i.fromWeek && removed.has(i.ref)))
+    .map((i) => returned.get(i.ref) ?? i)
+  const brought = [...returned.values()].filter((i) => i.fromWeek && !byRef.has(i.ref) && !removed.has(i.ref))
   const kept = ctx.items.filter((i) => i.source === 'new' && !removed.has(i.ref)).map((i) => returned.get(i.ref) ?? i)
   const added = [...returned.values()].filter((i) => i.source === 'new' && !byRef.has(i.ref))
   const fresh = [...kept, ...added].filter((i) => !removed.has(i.ref)).slice(0, DAY_MAX_ITEMS)
   return {
     reply,
-    items: dropLoneGroups([...existing, ...fresh]),
+    items: dropLoneGroups([...existing, ...brought, ...fresh]),
     questions: readQuestions(raw.questions),
     assumptions,
     limits: readLimits(raw.limits),

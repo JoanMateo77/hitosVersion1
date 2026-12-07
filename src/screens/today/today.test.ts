@@ -1,4 +1,4 @@
-import { createElement as h, createRef, type ComponentProps } from 'react'
+import { createElement as h, type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Goal, Session, Task } from '@/lib/types'
@@ -7,6 +7,8 @@ import { NextStep } from './TodayHero'
 import { TodayVoice } from './TodayVoice'
 import { LaterSection, type LaterLookup } from './TodayLater'
 import { TodayStats, WeekStrip } from './TodayStats'
+import { TodayWeek } from './TodayWeek'
+import { taskReadback as readback } from '@/domain/taskInput'
 
 /** Partes de Hoy renderizadas a HTML (sin DOM): qué se muestra en cada estado. */
 
@@ -192,6 +194,7 @@ function later(over: Partial<ComponentProps<typeof LaterSection>> = {}, sessions
     onResume: noop,
     onReopen: noop,
     onOpen: noop,
+    onOpenTask: noop,
   }
   return renderToStaticMarkup(
     h(LaterSection, {
@@ -199,10 +202,11 @@ function later(over: Partial<ComponentProps<typeof LaterSection>> = {}, sessions
       done: [],
       lookup,
       hasPartialSession: false,
-      yesterday: [],
-      onBringYesterday: noop,
-      onDismissYesterday: noop,
-      addTask: { open: false, title: '', inputRef: createRef<HTMLInputElement>(), onToggle: noop, onTitle: noop, onSubmit: noop },
+      today: '2026-12-02',
+      earlier: [],
+      onBringEarlier: noop,
+      onDismissEarlier: noop,
+      onAdd: noop,
       ...over,
     }),
   )
@@ -248,20 +252,126 @@ describe('LaterSection (más tarde hoy)', () => {
   })
 
   it('las tareas de ayer se ofrecen para traer o descartar, y ya no está "Nada más por hoy"', () => {
-    const yesterday = [{ id: 'y1', title: 'Pagar luz' }, { id: 'y2', title: 'Comprar pan' }] as Task[]
-    const html = later({ yesterday })
+    const earlier = [
+      { id: 'y1', title: 'Pagar luz', planDate: '2026-12-01' },
+      { id: 'y2', title: 'Comprar pan', planDate: '2026-12-01' },
+    ] as Task[]
+    const html = later({ earlier })
     expect(html).toContain('2 tareas de ayer')
     expect(html).toContain('Pagar luz · Comprar pan')
     expect(html).not.toContain('Nada más por hoy')
-    expect(later({ yesterday: [yesterday[0]] })).toContain('1 tarea de ayer')
+    expect(later({ earlier: [earlier[0]] })).toContain('1 tarea de ayer')
   })
 
-  it('la entrada para agregar aparece abierta y no deja enviar vacío', () => {
-    const html = later({
-      addTask: { open: true, title: '  ', inputRef: createRef<HTMLInputElement>(), onToggle: noop, onTitle: noop, onSubmit: noop },
-    })
-    expect(html).toContain('aria-expanded="true"')
-    expect(html).toMatch(/aria-label="Agregar tarea" disabled=""/)
+  it('si alguna es de antes de ayer, se nombran como de días anteriores', () => {
+    const earlier = [
+      { id: 'y1', title: 'Pagar luz', planDate: '2026-11-30' },
+      { id: 'y2', title: 'Comprar pan', planDate: '2026-12-01' },
+    ] as Task[]
+    expect(later({ earlier })).toContain('2 tareas de días anteriores')
+  })
+
+  it('una tarea abre su hoja desde el título y marca su plazo vencido', () => {
+    const html = later({ pending: [item({ subtitle: 'Venció ayer', urgent: true })] })
+    expect(html).toContain('today-item__text--btn')
+    expect(html).toContain('today-item__sub--urgent')
+  })
+
+  it('el botón para anotar dice para qué es', () => {
+    expect(later()).toContain('aria-label="Anotar una tarea para hoy"')
+  })
+})
+
+const weekTask = (over: Partial<Task>): Task => ({
+  id: 'w1',
+  userId: 'u',
+  goalId: null,
+  title: 'Enviar informe',
+  planDate: null,
+  weekStart: '2026-11-30',
+  startTime: null,
+  durationMin: null,
+  dueDate: null,
+  spentSeconds: 0,
+  focusStartedAt: null,
+  source: 'user',
+  status: 'pending',
+  createdAt: '2026-11-30T00:00:00Z',
+  doneAt: null,
+  area: 'carrera',
+  ...over,
+})
+
+function week(over: Partial<ComponentProps<typeof TodayWeek>> = {}) {
+  return renderToStaticMarkup(
+    h(TodayWeek, {
+      tasks: [],
+      load: { count: 0, estimatedMin: 0, withoutEstimate: 0 },
+      today: '2026-12-01',
+      leftovers: [],
+      onAdd: noop,
+      onOpen: noop,
+      onToday: noop,
+      onBringLeftovers: noop,
+      onDismissLeftovers: noop,
+      ...over,
+    }),
+  )
+}
+
+describe('TodayWeek (esta semana)', () => {
+  it('vacía invita a anotar', () => {
+    expect(week()).toContain('Anota lo que debe salir esta semana')
+  })
+
+  it('muestra tres, el total estimado y "Ver las N"', () => {
+    const tasks = [
+      weekTask({ id: 'a', durationMin: 60 }),
+      weekTask({ id: 'b', durationMin: 45, title: 'Comprar regalo', dueDate: '2026-12-02' }),
+      weekTask({ id: 'c' }),
+      weekTask({ id: 'd', title: 'Cuarta' }),
+    ]
+    const html = week({ tasks, load: { count: 4, estimatedMin: 105, withoutEstimate: 2 } })
+    expect(html).toContain('1 h 45 min')
+    expect(html).toContain('por ubicar en 4 tareas')
+    expect(html).toContain('Ver las 4')
+    expect(html).not.toContain('Cuarta')
+    expect(html).toContain('Vence mañana')
+    expect(html).toContain('sin tiempo')
+    expect(html).toContain('aria-label="Hacer &quot;Comprar regalo&quot; hoy"')
+  })
+
+  it('sin tiempo estimado no dibuja la barra', () => {
+    const html = week({ tasks: [weekTask({})], load: { count: 1, estimatedMin: 0, withoutEstimate: 1 } })
+    expect(html).toContain('por ubicar, sin tiempo estimado')
+    expect(html).not.toContain('wk-meter__bar')
+  })
+
+  it('un plazo vencido se resalta', () => {
+    const html = week({ tasks: [weekTask({ dueDate: '2026-11-30' })], load: { count: 1, estimatedMin: 0, withoutEstimate: 1 } })
+    expect(html).toContain('wk-row__due--urgent')
+  })
+
+  it('lo que quedó de la semana pasada se ofrece para traer o descartar', () => {
+    const html = week({ leftovers: [weekTask({ title: 'Revisar moto' })] })
+    expect(html).toContain('1 tarea de la semana pasada')
+    expect(html).toContain('Traer')
+    expect(html).not.toContain('Anota lo que debe salir')
+  })
+})
+
+describe('readback de la captura', () => {
+  const parsed = { title: 'Renovar el SOAT', durationMin: 30, dueDate: '2026-12-03', tokens: [
+    { kind: 'duration' as const, label: '30 min' },
+    { kind: 'due' as const, label: 'jueves' },
+  ] }
+  it('dice cuándo, cuánto y el plazo', () => {
+    expect(readback(parsed, 'week')).toBe('Se anota para esta semana, 30 min, con plazo el jueves.')
+  })
+  it('hoy y mañana van sin artículo', () => {
+    expect(readback({ ...parsed, tokens: [{ kind: 'due', label: 'mañana' }] }, 'today')).toBe(
+      'Se anota para hoy, con plazo mañana.',
+    )
   })
 })
 

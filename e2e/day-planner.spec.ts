@@ -243,8 +243,9 @@ test('auto mode applies by itself, joins tasks done together and can be undone',
 
 test('auto mode never moves what you already had without asking', async ({ browser }) => {
   const { context, page } = await openPlanner(browser, { width: 390, height: 800 })
-  // A las 3 pm ya está el hábito "Tomar agua": el borrador lo mueve.
-  const items = CLEAR_REPLY.items.map((i) => (i.ref === 'new:1' ? { ...i, start: '15:00' } : i))
+  // A las 7 am ya está la sesión de "Meditar": el borrador la mueve. Un hábito
+  // no sirve aquí porque cabe entre cualquier cosa y nunca se reubica por un choque.
+  const items = CLEAR_REPLY.items.map((i) => (i.ref === 'new:1' ? { ...i, start: '07:00' } : i))
   await aiSays(page, { ...CLEAR_REPLY, items })
   const posts: unknown[] = []
   page.on('request', (r) => {
@@ -252,7 +253,7 @@ test('auto mode never moves what you already had without asking', async ({ brows
   })
   const sheet = page.getByRole('dialog', { name: /Organizar el/ })
   await sheet.getByRole('switch', { name: 'Aplicar solo' }).click()
-  await sheet.getByLabel('Cuéntame tu día').fill('Pruebas de seguridad a las 3 mientras desarrollo')
+  await sheet.getByLabel('Cuéntame tu día').fill('Pruebas de seguridad a las 7 mientras desarrollo')
   await sheet.getByLabel('Cuéntame tu día').press('Enter')
   await expect(sheet.getByText('Esto mueve cosas que ya tenías: revísalo y guarda.')).toBeVisible()
   await expect(sheet.getByRole('region', { name: 'Lo que cambia' }).getByText('Esto cambia de hora')).toBeVisible()
@@ -301,12 +302,15 @@ const AFTERNOON_REPLY = {
     { ref: 'new:2', source: 'new', title: 'Auditoría con IA', fixed: false, start: null, durationMin: 90, window: 'afternoon', mode: 'focus', goalId: null, together: 'g1', untimed: false, area: 'carrera' },
     { ref: 'new:3', source: 'new', title: 'Gestor de gastos', fixed: false, start: null, durationMin: 60, window: 'afternoon', mode: 'focus', goalId: null, together: 'g1', untimed: false, area: 'creatividad' },
     { ref: 'new:4', source: 'new', title: 'Revisar demo de Hunter', fixed: false, start: null, durationMin: 60, window: 'afternoon', mode: 'focus', goalId: null, together: null, solo: true, untimed: false, area: 'carrera' },
-    { ref: 'new:5', source: 'new', title: 'Pulir demo de inglés', fixed: false, start: null, durationMin: 300, window: 'afternoon', mode: 'focus', goalId: null, together: null, untimed: false, area: 'aprendizaje' },
+    { ref: 'new:5', source: 'new', title: 'Pulir demo de inglés', fixed: false, start: null, durationMin: 360, window: 'afternoon', mode: 'focus', goalId: null, together: null, untimed: false, area: 'aprendizaje' },
   ],
   questions: [],
   assumptions: [],
   removed: [],
-  limits: { start: null, end: '17:30' },
+  // El plan es para mañana (sin "ahora"): sin inicio, la mañana libre alcanzaría
+  // para todo. De 12 a 5:30 hay 5 h 30 min, menos que la demo de inglés (6 h), que
+  // por eso no cabe aunque se ubique primero por ser la más larga.
+  limits: { start: '12:00', end: '17:30' },
 }
 
 for (const viewport of [
@@ -317,7 +321,7 @@ for (const viewport of [
     const { context, page } = await openPlanner(browser, viewport)
     await aiSays(page, AFTERNOON_REPLY)
     const sheet = page.getByRole('dialog', { name: /Organizar el/ })
-    await sheet.getByLabel('Cuéntame tu día').fill('De aquí a las 5:30; los agentes auditan mientras hago QA; la demo la leo yo')
+    await sheet.getByLabel('Cuéntame tu día').fill('Desde las 12 hasta las 5:30; los agentes auditan mientras hago QA; la demo la leo yo')
     await sheet.getByLabel('Cuéntame tu día').press('Enter')
 
     const draft = sheet.getByRole('region', { name: 'Borrador del día' })
@@ -326,7 +330,7 @@ for (const viewport of [
     await expect(changes.getByText('A la vez con Auditoría con IA y Gestor de gastos')).toBeVisible()
     await expect(changes.getByText('Solo para ti')).toBeVisible()
     // Lo que no cabe antes del límite no se ubica después: se pregunta.
-    await expect(sheet.getByText('Pulir demo de inglés (5 h) no cabe completa antes de las 5:30 pm. ¿Qué hacemos?')).toBeVisible()
+    await expect(sheet.getByText('Pulir demo de inglés (6 h) no cabe completa antes de las 5:30 pm. ¿Qué hacemos?')).toBeVisible()
     await expect(changes.getByText('No cupo antes de las 5:30 pm')).toBeVisible()
     // Ningún bloque termina después de las 5:30 pm.
     const times = await changes.locator('.dayplan-card__time').allTextContents()

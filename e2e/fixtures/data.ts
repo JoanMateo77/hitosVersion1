@@ -197,6 +197,8 @@ function buildProfiles(u: string, onboarded: boolean): Row[] {
       priority_goal_id: GOAL_IDS.salud,
       avatar_url: null,
       daily_digest_time: '07:30',
+      focus_minutes: 25,
+      break_minutes: 5,
       tz: 'America/Bogota',
       created_at: stamp(-60, '08:55'),
     },
@@ -369,22 +371,61 @@ function buildHabitChecks(u: string): Row[] {
   return habit_checks
 }
 
+/** Lunes de la semana de hoy desplazado `weeks` semanas, como yyyy-mm-dd. */
+function mondayOffset(weeks: number): string {
+  const dow = (new Date().getDay() + 6) % 7
+  return dayOffset(-dow + weeks * 7)
+}
+
 function buildTasks(u: string): Row[] {
-  return [
+  const today = [
     { title: 'Comprar tenis para correr', goal_id: GOAL_IDS.salud, source: 'goal', status: 'done' },
     { title: 'Revisar el extracto del ahorro', goal_id: GOAL_IDS.finanzas, source: 'goal', status: 'pending' },
-    { title: 'Pagar la factura del celular', goal_id: null, source: 'user', status: 'pending' },
+    { title: 'Pagar la factura del celular', goal_id: null, source: 'user', status: 'pending', duration_min: 15 },
   ].map((t, i) => ({
     id: uid('8006', i + 1),
     user_id: u,
     goal_id: t.goal_id,
     title: t.title,
     plan_date: dayOffset(0),
+    week_start: null,
+    start_time: null,
+    duration_min: t.duration_min ?? null,
+    due_date: null,
+    spent_seconds: 0,
+    focus_started_at: null,
     source: t.source,
     status: t.status,
     created_at: stamp(0, '06:00'),
     done_at: t.status === 'done' ? stamp(0, '06:45') : null,
   }))
+  // Tareas de la semana sin día, y una que quedó de la semana pasada.
+  const week = [
+    { title: 'Comprar el regalo de Ana', area: 'relaciones', duration_min: 45, due_date: dayOffset(1) },
+    { title: 'Enviar informe trimestral', area: 'carrera', duration_min: 60, due_date: dayOffset(5) },
+    { title: 'Llamar al banco por la tarjeta', area: 'finanzas', duration_min: 30, due_date: null },
+    { title: 'Revisar la moto', area: 'bienestar', duration_min: null, due_date: null },
+    { title: 'Leer el capítulo 4', area: 'aprendizaje', duration_min: 120, due_date: null },
+    { title: 'Renovar el pasaporte', area: 'finanzas', duration_min: 30, due_date: null, weeks: -1 },
+  ].map((t, i) => ({
+    id: uid('8007', i + 1),
+    user_id: u,
+    goal_id: null,
+    title: t.title,
+    plan_date: null,
+    week_start: mondayOffset(t.weeks ?? 0),
+    start_time: null,
+    duration_min: t.duration_min,
+    due_date: t.due_date,
+    area: t.area,
+    spent_seconds: 0,
+    focus_started_at: null,
+    source: 'user',
+    status: 'pending',
+    created_at: stamp(-1, '09:00'),
+    done_at: null,
+  }))
+  return [...today, ...week]
 }
 
 function buildHabits(u: string): Row[] {

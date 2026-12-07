@@ -1,4 +1,6 @@
+import type { Task } from '@/lib/types'
 import { formatWeekday } from '@/lib/date'
+import { WeekSuggestions } from '@/screens/calendar/WeekSuggestions'
 import { IconCalendar, IconClose, IconPlay } from '@/components/icons'
 import { Sheet } from '@/components/Sheet'
 
@@ -9,6 +11,8 @@ export function AddSheet({
   onEvent,
   onSession,
   onClose,
+  weekTasks = [],
+  onPickTask,
 }: Readonly<{
   date: string
   /** Solo hoy/futuro con metas activas. */
@@ -16,6 +20,9 @@ export function AddSheet({
   onEvent: () => void
   onSession: () => void
   onClose: () => void
+  /** Tareas de la semana sin día que se pueden poner en este día. */
+  weekTasks?: Task[]
+  onPickTask?: (t: Task) => void
 }>) {
   return (
     <Sheet onClose={onClose} label="¿Qué agregas?">
@@ -30,6 +37,7 @@ export function AddSheet({
           <p className="small muted" style={{ margin: 0 }}>
             Para el {formatWeekday(date)}.
           </p>
+          {onPickTask && <WeekSuggestions tasks={weekTasks} onPick={onPickTask} />}
           <div className="stack stack--sm">
             <button type="button" className="btn btn--ghost btn--block" onClick={onEvent}>
               <IconCalendar size={16} /> Evento

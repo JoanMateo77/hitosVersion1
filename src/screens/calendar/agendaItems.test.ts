@@ -8,7 +8,7 @@ import {
   type DayAgendaSession,
   type DayHabitRowItem,
 } from '@/screens/calendar/agendaItems'
-import type { CalendarEvent, Goal, Habit, ScheduleBlock } from '@/lib/types'
+import type { CalendarEvent, Goal, Habit, ScheduleBlock, Task } from '@/lib/types'
 
 function goal(over: Partial<Goal> = {}): Goal {
   return {
@@ -58,6 +58,11 @@ describe('weekDaySummary', () => {
   it('día pasado con todo cumplido: "N sesiones cumplidas"', () => {
     const s = weekDaySummary({ ...base, day: '2026-06-08', sessions: [session({ state: 'done' })] })
     expect(s.main).toBe('1 sesión cumplida')
+  })
+  it('cuenta las tareas del día: hechas de total hoy, solo el total en el futuro', () => {
+    const t = (status: 'done' | 'pending') => ({ id: status, status }) as Task
+    expect(weekDaySummary({ ...base, tasks: [t('done'), t('pending')] }).main).toBe('Tareas 1 de 2')
+    expect(weekDaySummary({ ...base, day: '2099-01-01', tasks: [t('pending')] }).main).toBe('1 tarea')
   })
   it('día pasado con una done y una partial: la parcial también cuenta como cumplida', () => {
     const s = weekDaySummary({

@@ -3,8 +3,9 @@
  * (dayPlan.ts). Las mismas fuentes que la hoja "Reorganizar el día".
  */
 import { rangeMinutes } from '@/domain/commitment'
-import { DAY_DEFAULTS, type DayContextHabit, type DayItem } from '@/domain/dayPlan'
-import type { CalendarEvent, Habit } from '@/lib/types'
+import type { CalendarEvent, Habit, Task } from '@/lib/types'
+import type { WeekTaskContext } from '@/domain/dayPlanAi'
+import { DAY_AREAS, DAY_DEFAULTS, type DayArea, type DayContextHabit, type DayItem } from '@/domain/dayPlan'
 import type { DayAgendaSession } from '@/screens/calendar/agendaItems'
 
 /** Duración supuesta de una repetición de hábito (suelen ser cortas). */
@@ -28,6 +29,8 @@ export function buildDayPlannerContext(input: {
   sessions: DayAgendaSession[]
   habitRows: DayPlannerHabitRow[]
   events: CalendarEvent[]
+  /** Tareas pendientes de ese día (con o sin hora). */
+  tasks?: Task[]
 }): { items: DayItem[]; habits: DayContextHabit[] } {
   const items: DayItem[] = []
   for (const s of input.sessions) {
@@ -58,6 +61,21 @@ export function buildDayPlannerContext(input: {
       goalId: e.goalId ?? null,
     })
   }
+  for (const t of input.tasks ?? []) {
+    if (t.status !== 'pending' || t.source !== 'user') continue
+    items.push({
+      ...base,
+      ref: `task:${t.id}`,
+      source: 'task',
+      title: t.title,
+      fixed: false,
+      start: t.startTime,
+      originalStart: t.startTime,
+      durationMin: t.durationMin ?? DAY_DEFAULTS.durationMin,
+      goalId: null,
+      due: t.dueDate,
+    })
+  }
   const habits: DayContextHabit[] = []
   for (const r of input.habitRows) {
     const times = r.effective.times ?? []
@@ -78,4 +96,11 @@ export function buildDayPlannerContext(input: {
     )
   }
   return { items, habits }
+}
+
+const dayArea = (area: string | null | undefined): DayArea | null => (DAY_AREAS.includes(area as DayArea) ? (area as DayArea) : null)
+
+/** Tareas de la semana sin día, en la forma que viaja a la IA. */
+export function weekTasksForAi(tasks: Task[]): WeekTaskContext[] {
+  return tasks.map((t) => ({ id: t.id, title: t.title, durationMin: t.durationMin, area: dayArea(t.area), due: t.dueDate }))
 }

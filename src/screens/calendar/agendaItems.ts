@@ -1,4 +1,4 @@
-import type { CalendarEvent, Goal, Habit, NicheId, ScheduleBlock, Session, TargetKind } from '@/lib/types'
+import type { CalendarEvent, Goal, Habit, NicheId, ScheduleBlock, Session, TargetKind, Task } from '@/lib/types'
 import type { AgendaSpan } from '@/domain/agenda'
 import { rangeLabel } from '@/domain/agenda'
 import type { HabitDayRow } from '@/domain/habits'
@@ -45,6 +45,7 @@ export type AgendaRowItem =
     }
   | { kind: 'habit'; key: string; start: string | null; end: null; habit: DayHabitRowItem }
   | { kind: 'event'; key: string; start: string | null; end: string | null; event: CalendarEvent; goal: Goal | null }
+  | { kind: 'task'; key: string; start: string | null; end: string | null; task: Task }
 
 /** Estados que ya no admiten cronómetro (la sesión quedó cerrada). */
 export const CLOSED_STATES: readonly SessionState[] = ['done', 'partial', 'missed', 'skipped']
@@ -115,6 +116,7 @@ export function sessionAriaLabel(it: DayAgendaSession): string {
 export function rowTitle(item: AgendaRowItem): string {
   if (item.kind === 'session') return item.session.goal.title
   if (item.kind === 'habit') return item.habit.habit.title
+  if (item.kind === 'task') return item.task.title
   return item.event.title
 }
 
@@ -122,6 +124,7 @@ export function rowTitle(item: AgendaRowItem): string {
 export function rowTone(item: AgendaRowItem): NicheId {
   if (item.kind === 'session') return goalTone(item.session.goal)
   if (item.kind === 'habit') return item.habit.habit.area
+  if (item.kind === 'task') return looseArea(item.task.title, item.task.area)
   return item.goal ? goalTone(item.goal) : looseArea(item.event.title, item.event.area)
 }
 
@@ -156,6 +159,13 @@ function habitsPart(habits: DayHabitRowItem[], day: string, today: string): stri
   return `Hábitos ${habits.filter((h) => h.complete).length} de ${n}`
 }
 
+function tasksPart(tasks: Task[], day: string, today: string): string | null {
+  const n = tasks.length
+  if (n === 0) return null
+  if (day > today) return plural(n, 'tarea', 'tareas')
+  return `Tareas ${tasks.filter((t) => t.status === 'done').length} de ${n}`
+}
+
 function deadlinesPart(deadlines: Goal[]): string | null {
   if (deadlines.length === 1) return `Meta: ${deadlines[0].title}`
   if (deadlines.length > 1) return `${deadlines.length} metas con fecha`
@@ -169,12 +179,14 @@ export function weekDaySummary(input: {
   habits: DayHabitRowItem[]
   events: CalendarEvent[]
   deadlines: Goal[]
+  tasks?: Task[]
 }): WeekDaySummary {
-  const { day, today, sessions, habits, events, deadlines } = input
+  const { day, today, sessions, habits, events, deadlines, tasks = [] } = input
   const parts = [
     sessionsPart(sessions, day, today),
     habitsPart(habits, day, today),
     events.length > 0 ? plural(events.length, 'evento', 'eventos') : null,
+    tasksPart(tasks, day, today),
     deadlinesPart(deadlines),
   ].filter((p): p is string => p !== null)
 

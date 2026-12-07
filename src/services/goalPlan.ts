@@ -2,6 +2,7 @@ import type { ClarifyingQuestion, GoalPlan, GoalPlanInput } from '@/domain/goalP
 import type { ChatContext, ChatTurn, CoachReply, CriterionOption } from '@/domain/coachChat'
 import type { GoalTypeSuggestion } from '@/domain/goalType'
 import type { DayAiContext, DayAiReply } from '@/domain/dayPlanAi'
+import type { WeekPlanContext, WeekPlanReply } from '@/domain/weekPlan'
 import { getSession } from '@/services/auth'
 
 /** Mensajes por código de error del servidor (lo que ve la persona). */
@@ -101,4 +102,11 @@ export async function requestDayPlan(ctx: DayAiContext, history: ChatTurn[], mes
     limits: data.limits ?? null,
     wantsChange: data.wantsChange === true,
   }
+}
+
+/** Propuesta de en qué día va cada tarea de la semana sin día. */
+export async function requestWeekPlan(ctx: WeekPlanContext): Promise<WeekPlanReply> {
+  const data = await callCoach<Partial<WeekPlanReply> & { error?: { code?: string } }>({ ...ctx, action: 'week' })
+  if (!data.reply) throw new Error('No pudimos repartir tu semana ahora. Asigna los días a mano en la bandeja.')
+  return { reply: data.reply, assignments: data.assignments ?? [], notes: data.notes ?? [] }
 }
