@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="es" data-theme="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lógralo — tareas de la semana, cuatro direcciones</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../src/styles/tokens.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { background: #dcdde3; }
+  html[data-theme="oscuro"] { background: #0c0c0e; }
+  body { margin: 0; padding: 40px 32px 80px; font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+  svg { display: block; }
+
+  /* ---------- Página ---------- */
+  .page { max-width: 1240px; margin: 0 auto; }
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 40px; }
+  .page-head h1 { margin: 0 0 8px; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+  .page-head p { margin: 0; max-width: 62ch; font-size: 16px; line-height: 1.5; color: var(--text-muted); }
+  .theme { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 4px; flex: none; }
+  .theme button { padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--text-muted); }
+  .theme button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+
+  .option { display: grid; grid-template-columns: 300px 1fr; gap: 40px; padding: 40px 0; border-top: 1px solid var(--border); }
+  .option__about h2 { margin: 0 0 10px; font-size: 26px; font-weight: 800; letter-spacing: -0.025em; }
+  .option__about .lead { margin: 0 0 20px; font-size: 16px; line-height: 1.5; color: var(--text-muted); }
+  .option__about dl { margin: 0; font-size: 14px; line-height: 1.5; }
+  .option__about dt { font-weight: 700; margin-top: 12px; }
+  .option__about dd { margin: 2px 0 0; color: var(--text-muted); }
+  .pick { display: inline-block; margin-bottom: 12px; padding: 4px 12px; border-radius: 999px; background: var(--action); color: #fff; font-size: 13px; font-weight: 700; }
+  .phones { display: flex; gap: 32px; flex-wrap: wrap; }
+  .phone-wrap figcaption { margin-top: 14px; font-size: 14px; font-weight: 600; color: var(--text-muted); text-align: center; }
+  .phone-wrap { margin: 0; }
+  @media (max-width: 1100px) { .option { grid-template-columns: 1fr; } }
+
+  /* ---------- Teléfono ---------- */
+  .phone { position: relative; width: 372px; height: 760px; border-radius: 44px; background: var(--bg); overflow: hidden; box-shadow: 0 0 0 10px #17171a, 0 0 0 11px #3a3a40, 0 30px 60px -20px rgba(0,0,0,.45); }
+  .screen { position: absolute; inset: 0; padding: 22px 18px 0; overflow: hidden; }
+  .greet { font-size: 26px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; }
+  .date { font-size: 14px; color: var(--text-muted); margin: 2px 0 18px; }
+  .h { display: flex; align-items: baseline; justify-content: space-between; margin: 20px 4px 10px; }
+  .h b { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+  .h span { font-size: 14px; color: var(--text-muted); font-weight: 500; }
+  .h a { font-size: 14px; font-weight: 700; color: var(--action-text); }
+  .card { background: var(--surface); border-radius: 22px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 14px; }
+  .row + .row { border-top: 1px solid var(--border-soft); }
+  .row__t { flex: 1; min-width: 0; }
+  .row__t b { display: block; font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row__t small { display: block; font-size: 13px; color: var(--text-muted); margin-top: 1px; }
+  .check { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--text-faint); }
+  .tile { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; }
+  .dim { position: absolute; inset: 0; background: rgba(8,8,12,.38); }
+  .kbd { position: absolute; left: 0; right: 0; bottom: 0; height: 214px; padding: 10px 6px; display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; background: #cfd2d9; }
+  html[data-theme="oscuro"] .kbd { background: #1f1f22; }
+  .kbd i { display: flex; gap: 5px; justify-content: center; }
+  .kbd i::before { content: ''; flex: 1; max-width: 340px; border-radius: 6px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.85) 0 29px, transparent 29px 34px); }
+  html[data-theme="oscuro"] .kbd i::before { background: repeating-linear-gradient(90deg, #4a4a50 0 29px, transparent 29px 34px); }
+  .sheet { position: absolute; left: 0; right: 0; background: var(--surface); border-radius: 28px 28px 0 0; padding: 10px 18px 18px; box-shadow: 0 -12px 40px rgba(0,0,0,.18); }
+  .sheet::before { content: ''; display: block; width: 38px; height: 5px; margin: 0 auto 14px; border-radius: 3px; background: var(--border); }
+  .send { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--action); color: #fff; display: grid; place-items: center; box-shadow: 0 3px 0 var(--action-lip); }
+  .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Colores de área (tinta elegida para contraste) */
+  .a-carrera { --c: #147f77; --ink: #fff; }
+  .a-finanzas { --c: #e3a60c; --ink: #1a1a1c; }
+  .a-bienestar { --c: #1f97d4; --ink: #fff; }
+  .a-relaciones { --c: #db1f55; --ink: #fff; }
+  .a-aprendizaje { --c: #9645e8; --ink: #fff; }
+  .due { color: var(--danger); font-weight: 600; }
+
+  /* ================= 1 · Lista serena ================= */
+  .o1 .wk-meter { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+  .o1 .wk-meter b { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .o1 .wk-meter small { font-size: 13px; color: var(--text-muted); display: block; }
+  .o1 .wk-bar { flex: 1; height: 10px; border-radius: 5px; background: var(--surface-2); display: flex; overflow: hidden; gap: 2px; }
+  .o1 .wk-bar i { background: var(--c); border-radius: 2px; }
+  .o1 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); margin: 0 4px 0 2px; }
+  .o1 .wk .row__t b { white-space: normal; line-height: 1.25; }
+  .o1 .len { flex: none; width: 60px; }
+  .o1 .len span { display: block; font-size: 13px; font-weight: 600; text-align: right; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .o1 .len i { display: block; height: 4px; border-radius: 2px; background: var(--c); margin-left: auto; }
+  .o1 .len--none span { color: var(--text-faint); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  .o1 .today-btn { flex: none; height: 32px; padding: 0 11px; border-radius: 999px; background: var(--primary-soft); color: var(--action-text); font-size: 13px; font-weight: 700; }
+  .o1 .typed { font-size: 19px; font-weight: 500; line-height: 1.5; padding: 4px 0 14px; }
+  .o1 .tok { padding: 2px 8px; border-radius: 8px; background: var(--primary-soft); color: var(--action-text); font-weight: 600; }
+  .o1 .caret { display: inline-block; width: 2px; height: 22px; background: var(--action); vertical-align: -4px; margin-left: 1px; }
+  .o1 .cap-foot { display: flex; align-items: center; gap: 8px; }
+  .o1 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-2); }
+  .o1 .seg span { padding: 7px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--text-muted); }
+  .o1 .seg .on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .o1 .read { margin-top: 12px; font-size: 13px; color: var(--text-muted); }
+
+  /* ================= 2 · Tarjetas de color ================= */
+  .o2 .deck { display: grid; gap: 10px; }
+  .o2 .tc { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 14px 16px 16px; border-radius: 20px; background: var(--c); color: var(--ink); box-shadow: 0 4px 0 color-mix(in srgb, var(--c) 68%, #000); }
+  .o2 .tc b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .o2 .tc small { display: flex; gap: 10px; margin-top: 4px; font-size: 13px; font-weight: 600; opacity: .92; }
+  .o2 .tc small span { display: inline-flex; align-items: center; gap: 4px; }
+  .o2 .tc .ico { width: 14px; height: 14px; stroke-width: 2.4; }
+  .o2 .tc__t { flex: 1; min-width: 0; }
+  .o2 .go { flex: none; height: 36px; padding: 0 14px; border-radius: 999px; background: rgba(255,255,255,.24); color: var(--ink); font-size: 14px; font-weight: 800; }
+  .o2 .a-finanzas .go { background: rgba(0,0,0,.12); }
+  .o2 .more { text-align: center; padding: 12px; font-size: 14px; font-weight: 700; color: var(--action-text); }
+  .o2 .sheet { padding: 0; overflow: hidden; }
+  .o2 .sheet::before { display: none; }
+  .o2 .band { padding: 22px 18px 18px; background: var(--c); color: var(--ink); }
+  .o2 .band input { all: unset; display: block; width: 100%; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .o2 .band small { display: block; margin-top: 6px; font-size: 13px; font-weight: 600; opacity: .9; }
+  .o2 .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 14px 14px 0; }
+  .o2 .fact { padding: 12px; border-radius: 16px; background: var(--surface-2); text-align: left; }
+  .o2 .fact small { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
+  .o2 .fact b { font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
+  .o2 .add { display: block; width: calc(100% - 28px); margin: 14px; height: 52px; border-radius: 16px; background: var(--action); color: #fff; font-size: 17px; font-weight: 800; box-shadow: 0 4px 0 var(--action-lip); }
+
+  /* ================= 3 · Semana en siete ================= */
+  .o3 .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .o3 .day { position: relative; height: 132px; border-radius: 16px; background: var(--surface); display: flex; flex-direction: column; align-items: center; padding: 8px 0 6px; }
+  .o3 .day small { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  .o3 .day b { font-size: 17px; font-weight: 800; margin-top: 1px; }
+  .o3 .day.past { opacity: .45; }
+  .o3 .day.now { background: var(--text); color: var(--bg); }
+  .o3 .day.now small { color: inherit; opacity: .7; }
+  .o3 .stack { margin-top: auto; width: 100%; padding: 0 6px; display: flex; flex-direction: column-reverse; gap: 3px; }
+  .o3 .stack i { display: block; border-radius: 5px; background: var(--c); }
+  .o3 .flag { position: absolute; top: -5px; right: -3px; width: 18px; height: 18px; border-radius: 50%; background: var(--danger); color: #fff; display: grid; place-items: center; }
+  .o3 .flag .ico { width: 10px; height: 10px; stroke-width: 3; }
+  .o3 .tray { display: flex; gap: 8px; overflow: hidden; margin: 0 -18px; padding: 0 18px 6px; }
+  .o3 .chip { flex: none; padding: 12px 14px; border-radius: 16px; background: var(--surface); border-left: 5px solid var(--c); min-width: 150px; }
+  .o3 .chip b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .o3 .chip small { display: block; font-size: 13px; color: var(--text-muted); margin-top: 3px; }
+  .o3 .hint { margin: 10px 4px 0; font-size: 13px; color: var(--text-muted); }
+  .o3 .field { font-size: 20px; font-weight: 600; padding: 2px 0 16px; }
+  .o3 .lbl { font-size: 14px; font-weight: 600; color: var(--text-muted); margin: 0 0 8px; }
+  .o3 .days { display: grid; grid-template-columns: 1.5fr repeat(7, 1fr); gap: 5px; margin-bottom: 16px; }
+  .o3 .days span { height: 44px; border-radius: 12px; background: var(--surface-2); display: grid; place-items: center; font-size: 14px; font-weight: 700; color: var(--text-muted); position: relative; }
+  .o3 .days .on { background: var(--action); color: #fff; }
+  .o3 .days .off { opacity: .4; }
+  .o3 .days .lim::after { content: ''; position: absolute; bottom: 5px; width: 14px; height: 3px; border-radius: 2px; background: var(--danger); }
+  .o3 .stepper { display: flex; align-items: center; gap: 10px; }
+  .o3 .stepper button { width: 44px; height: 44px; border-radius: 14px; background: var(--surface-2); font-size: 22px; font-weight: 600; }
+  .o3 .stepper b { flex: 1; text-align: center; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+
+  /* ================= 4 · Huecos del día ================= */
+  .o4 .line { position: relative; padding-left: 58px; }
+  .o4 .line::before { content: ''; position: absolute; left: 47px; top: 6px; bottom: 6px; width: 2px; background: var(--border); border-radius: 1px; }
+  .o4 .slot { position: relative; margin-bottom: 8px; }
+  .o4 .slot time { position: absolute; left: -58px; top: 12px; width: 40px; text-align: right; font-size: 12px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .o4 .busy { padding: 12px 14px; border-radius: 16px; background: var(--surface); border-left: 5px solid var(--c); }
+  .o4 .busy b { display: block; font-size: 15px; font-weight: 600; }
+  .o4 .busy small { font-size: 13px; color: var(--text-muted); }
+  .o4 .gap { padding: 12px 14px; border-radius: 16px; border: 2px dashed var(--border); }
+  .o4 .gap > small { display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 8px; }
+  .o4 .fit { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; border-radius: 12px; background: var(--surface); }
+  .o4 .fit + .fit { margin-top: 6px; }
+  .o4 .fit i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .o4 .fit b { flex: 1; font-size: 14px; font-weight: 600; }
+  .o4 .fit span { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .o4 .fit button { width: 28px; height: 28px; border-radius: 50%; background: var(--primary-soft); color: var(--action-text); display: grid; place-items: center; }
+  .o4 .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 18px 22px; background: var(--surface); border-radius: 26px 26px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.1); }
+  .o4 .dock__h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .o4 .dock__h b { font-size: 16px; font-weight: 800; }
+  .o4 .dock__h span { font-size: 13px; color: var(--text-muted); }
+  .o4 .blocks { display: flex; gap: 6px; align-items: flex-end; }
+  .o4 .blk { height: 48px; border-radius: 12px; background: var(--c); color: var(--ink); padding: 0 8px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .o4 .blk b { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .o4 .blk small { font-size: 11px; font-weight: 600; opacity: .9; }
+  .o4 .field { font-size: 20px; font-weight: 600; padding: 2px 0 14px; }
+  .o4 .ruler { position: relative; height: 56px; border-radius: 14px; background: var(--surface-2); overflow: hidden; margin-bottom: 6px; }
+  .o4 .ruler i { position: absolute; inset: 0 auto 0 0; width: 25%; background: var(--action); border-radius: 14px; display: grid; place-items: center; color: #fff; font-size: 15px; font-weight: 800; font-style: normal; }
+  .o4 .ticks { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); font-weight: 600; margin-bottom: 14px; padding: 0 2px; }
+  .o4 .sug { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--primary-soft); color: var(--action-text); font-size: 14px; font-weight: 600; }
+  .o4 .opts { display: flex; gap: 6px; margin-top: 10px; }
+  .o4 .opts span { padding: 9px 12px; border-radius: 999px; background: var(--surface-2); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .o4 .opts .on { background: var(--text); color: var(--bg); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h12l-2.5 4L17 12H5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Tareas de la semana</h1>
+      <p>Cuatro direcciones con los mismos datos. A la izquierda de cada una, la pantalla Hoy con lo anotado para la semana; a la derecha, el momento de anotar "Renovar el SOAT", 30 minutos, para el jueves. Elige una, o dime qué mezclar.</p>
+    </div>
+    <div class="theme">
+      <button aria-pressed="true" data-t="claro">Claro</button>
+      <button aria-pressed="false" data-t="oscuro">Oscuro</button>
+    </div>
+  </header>
+
+  <!-- ============ 1 ============ -->
+  <section class="option o1">
+    <div class="option__about">
+      <span class="pick">Mi recomendación</span>
+      <h2>1. Lista serena</h2>
+      <p class="lead">El tiempo se ve como longitud. Cada tarea lleva una barra tan larga como lo que estimas que tarda, y arriba un medidor reparte la semana por áreas.</p>
+      <dl>
+        <dt>Lo que la distingue</dt><dd>Escribes como hablas: "30 min" y "jueves" se reconocen al teclear y se resaltan en el texto. No hay que tocar ningún control para anotar con tiempo y plazo.</dd>
+        <dt>A favor</dt><dd>La más cómoda para uso diario y la que menos alarga Hoy. Se siente como una app de tareas nativa.</dd>
+        <dt>En contra</dt><dd>La más sobria de las cuatro. Reconocer el texto pide más pruebas.</dd>
+      </dl>
+    </div>
+    <div class="phones">
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+        <div class="h"><b>Más tarde hoy</b></div>
+        <div class="card">
+          <div class="row"><span class="dot a-relaciones"></span><div class="row__t"><b>Demo de la app con amigos</b><small>5:00 pm a 6:00 pm</small></div><span class="check"></span></div>
+          <div class="row"><span class="dot a-finanzas"></span><div class="row__t"><b>Pagar la factura del celular</b><small>15 min</small></div><span class="check"></span></div>
+        </div>
+        <div class="h"><b>Esta semana</b><a>Ver las 5</a></div>
+        <div class="card wk">
+          <div class="wk-meter"><div><b>4 h 15</b><small>por ubicar en 5 tareas</small></div>
+            <div class="wk-bar"><i class="a-carrera" style="width:24%"></i><i class="a-finanzas" style="width:12%"></i><i class="a-relaciones" style="width:18%"></i><i class="a-aprendizaje" style="width:46%"></i></div></div>
+          <div class="row"><span class="dot a-relaciones"></span><div class="row__t"><b>Comprar el regalo de Ana</b><small class="due">Vence mañana</small></div><div class="len a-relaciones"><span>45 min</span><i style="width:38%"></i></div><button class="today-btn">Hoy</button></div>
+          <div class="row"><span class="dot a-carrera"></span><div class="row__t"><b>Enviar informe trimestral</b><small>Vence el viernes</small></div><div class="len a-carrera"><span>1 h</span><i style="width:50%"></i></div><button class="today-btn">Hoy</button></div>
+          <div class="row"><span class="dot a-bienestar"></span><div class="row__t"><b>Revisar la moto</b><small>Sin plazo</small></div><div class="len len--none"><span>sin tiempo</span></div><button class="today-btn">Hoy</button></div>
+        </div>
+      </div></div><figcaption>Hoy</figcaption></figure>
+
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+        <div class="h"><b>Más tarde hoy</b></div>
+        <div class="card"><div class="row"><span class="dot a-relaciones"></span><div class="row__t"><b>Demo de la app con amigos</b><small>5:00 pm a 6:00 pm</small></div><span class="check"></span></div></div>
+      </div><div class="dim"></div>
+      <div class="sheet" style="bottom:214px">
+        <div class="typed">Renovar el SOAT <span class="tok">30 min</span> <span class="tok">jueves</span><span class="caret"></span></div>
+        <div class="cap-foot"><div class="seg"><span>Hoy</span><span class="on">Esta semana</span></div><span style="flex:1"></span><button class="send" aria-label="Agregar"><svg class="ico" style="width:20px;height:20px;stroke-width:2.6"><use href="#i-up"/></svg></button></div>
+        <div class="read">Se anota para esta semana, 30 min, con plazo el jueves.</div>
+      </div>
+      <div class="kbd"><i></i><i></i><i></i><i></i></div></div><figcaption>Anotar</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ 2 ============ -->
+  <section class="option o2">
+    <div class="option__about">
+      <h2>2. Tarjetas de color</h2>
+      <p class="lead">Cada tarea es una tarjeta del color de su área, con el mismo relieve de los botones de la app. La semana se ve como una baraja por resolver.</p>
+      <dl>
+        <dt>Lo que la distingue</dt><dd>La hoja para anotar toma el color del área en cuanto la app la reconoce, y los tres datos son fichas grandes para tocar con el pulgar.</dd>
+        <dt>A favor</dt><dd>La más expresiva y la que mejor continúa el estilo de las tarjetas de metas. Se entiende de un vistazo qué área pesa en la semana.</dd>
+        <dt>En contra</dt><dd>Ocupa más alto por tarea: con más de cuatro, Hoy se alarga. Mucho color compite con "Tu siguiente paso".</dd>
+      </dl>
+    </div>
+    <div class="phones">
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+        <div class="h"><b>Esta semana</b><span>5 por ubicar</span></div>
+        <div class="deck">
+          <div class="tc a-relaciones"><div class="tc__t"><b>Comprar el regalo de Ana</b><small><span><svg class="ico"><use href="#i-clock"/></svg>45 min</span><span><svg class="ico"><use href="#i-flag"/></svg>Mañana</span></small></div><button class="go">Hoy</button></div>
+          <div class="tc a-carrera"><div class="tc__t"><b>Enviar informe trimestral</b><small><span><svg class="ico"><use href="#i-clock"/></svg>1 h</span><span><svg class="ico"><use href="#i-flag"/></svg>Viernes</span></small></div><button class="go">Hoy</button></div>
+          <div class="tc a-finanzas"><div class="tc__t"><b>Llamar al banco</b><small><span><svg class="ico"><use href="#i-clock"/></svg>30 min</span></small></div><button class="go">Hoy</button></div>
+          <div class="tc a-aprendizaje"><div class="tc__t"><b>Leer el capítulo 4</b><small><span><svg class="ico"><use href="#i-clock"/></svg>2 h</span></small></div><button class="go">Hoy</button></div>
+        </div>
+        <div class="more">Ver 1 más</div>
+      </div></div><figcaption>Hoy</figcaption></figure>
+
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+      </div><div class="dim"></div>
+      <div class="sheet a-finanzas" style="bottom:214px">
+        <div class="band"><input value="Renovar el SOAT" aria-label="Tarea"><small>Finanzas</small></div>
+        <div class="facts">
+          <button class="fact"><small>Cuándo</small><b>Esta semana</b></button>
+          <button class="fact"><small>Tiempo</small><b>30 min</b></button>
+          <button class="fact"><small>Plazo</small><b>Jueves</b></button>
+        </div>
+        <button class="add">Agregar tarea</button>
+      </div>
+      <div class="kbd"><i></i><i></i><i></i><i></i></div></div><figcaption>Anotar</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ 3 ============ -->
+  <section class="option o3">
+    <div class="option__about">
+      <h2>3. Semana en siete</h2>
+      <p class="lead">La semana son siete columnas. Lo ubicado se apila en su día, con la altura de su tiempo; lo que falta ubicar espera abajo, listo para arrastrarlo a una columna.</p>
+      <dl>
+        <dt>Lo que la distingue</dt><dd>Ves la carga de cada día sin abrir nada, y dónde cae cada plazo. Al anotar, el día y el plazo se eligen sobre la misma fila de siete.</dd>
+        <dt>A favor</dt><dd>La mejor para repartir la semana y para arrastrar. Aprovecha la tira de días que Hoy ya tiene.</dd>
+        <dt>En contra</dt><dd>Los títulos no caben dentro de las columnas: hay que tocar un día para leerlos. Más trabajo de construcción.</dd>
+      </dl>
+    </div>
+    <div class="phones">
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+        <div class="week">
+          <div class="day past"><small>Lu</small><b>30</b><div class="stack"><i class="a-finanzas" style="height:12px"></i></div></div>
+          <div class="day now"><small>Ma</small><b>1</b><div class="stack"><i class="a-relaciones" style="height:28px"></i><i class="a-finanzas" style="height:9px"></i></div></div>
+          <div class="day"><small>Mi</small><b>2</b><div class="stack"><i class="a-relaciones" style="height:20px"></i></div><span class="flag"><svg class="ico"><use href="#i-flag"/></svg></span></div>
+          <div class="day"><small>Ju</small><b>3</b><div class="stack"></div></div>
+          <div class="day"><small>Vi</small><b>4</b><div class="stack"><i class="a-carrera" style="height:28px"></i><i class="a-aprendizaje" style="height:44px"></i></div><span class="flag"><svg class="ico"><use href="#i-flag"/></svg></span></div>
+          <div class="day"><small>Sa</small><b>5</b><div class="stack"></div></div>
+          <div class="day"><small>Do</small><b>6</b><div class="stack"></div></div>
+        </div>
+        <div class="h"><b>Sin día</b><span>3 tareas, 1 h 15</span></div>
+        <div class="tray">
+          <div class="chip a-finanzas"><b>Llamar al banco</b><small>30 min</small></div>
+          <div class="chip a-relaciones"><b>Comprar el regalo de Ana</b><small class="due">45 min, vence mañana</small></div>
+          <div class="chip a-bienestar"><b>Revisar la moto</b><small>Sin tiempo</small></div>
+        </div>
+        <p class="hint">Arrastra una tarea a su día, o tócala para elegirlo.</p>
+        <div class="h"><b>Más tarde hoy</b></div>
+        <div class="card">
+          <div class="row"><span class="tile a-relaciones" style="background:var(--c)"><svg class="ico"><use href="#i-cal"/></svg></span><div class="row__t"><b>Demo de la app con amigos</b><small>5:00 pm a 6:00 pm</small></div><span class="check"></span></div>
+          <div class="row"><span class="tile a-finanzas" style="background:var(--c);color:#1a1a1c"><svg class="ico"><use href="#i-clock"/></svg></span><div class="row__t"><b>Pagar la factura del celular</b><small>15 min</small></div><span class="check"></span></div>
+        </div>
+      </div></div><figcaption>Hoy</figcaption></figure>
+
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+      </div><div class="dim"></div>
+      <div class="sheet" style="bottom:0;padding-bottom:30px">
+        <div class="field">Renovar el SOAT</div>
+        <p class="lbl">Cuándo la haces</p>
+        <div class="days"><span class="on">Sin día</span><span class="off">L</span><span>M</span><span>X</span><span class="lim">J</span><span>V</span><span>S</span><span>D</span></div>
+        <p class="lbl">Cuánto estimas que tarda</p>
+        <div class="stepper"><button aria-label="Menos">−</button><b>30 min</b><button aria-label="Más">+</button></div>
+        <p class="lbl" style="margin-top:16px">Plazo: jueves. Mantén pulsado un día para cambiarlo.</p>
+        <button class="send" style="width:100%;height:52px;border-radius:16px;font-size:17px;font-weight:800;margin-top:16px">Agregar tarea</button>
+      </div></div><figcaption>Anotar</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ 4 ============ -->
+  <section class="option o4">
+    <div class="option__about">
+      <h2>4. Huecos del día</h2>
+      <p class="lead">El día se muestra con sus espacios libres, y cada hueco propone las tareas de la semana que caben en él. Abajo, la semana es una fila de bloques cuyo ancho es su tiempo.</p>
+      <dl>
+        <dt>Lo que la distingue</dt><dd>La conexión entre semana y día es la pantalla misma: no vas a buscar la tarea, el hueco te la ofrece. Al anotar, una regla muestra cuánto ocupa y dónde cabría hoy.</dd>
+        <dt>A favor</dt><dd>La que mejor responde a "que se relacionen muy bien al crear la actividad diaria". Empuja a usar el tiempo libre real.</dd>
+        <dt>En contra</dt><dd>Cambia más la pantalla Hoy, y pide que las tareas tengan tiempo estimado para lucir. La más costosa de las cuatro.</dd>
+      </dl>
+    </div>
+    <div class="phones">
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+        <div class="line">
+          <div class="slot"><time>2:10</time><div class="gap"><small>Libre hasta las 5:00, 2 h 50</small>
+            <div class="fit a-relaciones"><i></i><b>Comprar el regalo de Ana</b><span>45 min</span><button aria-label="Poner aquí"><svg class="ico"><use href="#i-plus"/></svg></button></div>
+            <div class="fit a-carrera"><i></i><b>Enviar informe trimestral</b><span>1 h</span><button aria-label="Poner aquí"><svg class="ico"><use href="#i-plus"/></svg></button></div>
+          </div></div>
+          <div class="slot"><time>5:00</time><div class="busy a-relaciones"><b>Demo de la app con amigos</b><small>Hasta las 6:00 pm</small></div></div>
+          <div class="slot"><time>6:00</time><div class="gap"><small>Libre hasta las 7:00, 1 h</small>
+            <div class="fit a-finanzas"><i></i><b>Llamar al banco</b><span>30 min</span><button aria-label="Poner aquí"><svg class="ico"><use href="#i-plus"/></svg></button></div>
+          </div></div>
+          <div class="slot"><time>7:00</time><div class="busy a-aprendizaje"><b>Inglés B2 para el trabajo</b><small>Sesión de 40 min</small></div></div>
+        </div>
+      </div>
+      <div class="dock">
+        <div class="dock__h"><b>Esta semana</b><span>5 tareas, 4 h 15</span></div>
+        <div class="blocks">
+          <div class="blk a-relaciones" style="flex:45"><b>Regalo</b><small>45 min</small></div>
+          <div class="blk a-carrera" style="flex:60"><b>Informe</b><small>1 h</small></div>
+          <div class="blk a-finanzas" style="flex:44"><b>Banco</b><small>30</small></div>
+          <div class="blk a-aprendizaje" style="flex:120"><b>Leer el capítulo 4</b><small>2 h</small></div>
+        </div>
+      </div></div><figcaption>Hoy</figcaption></figure>
+
+      <figure class="phone-wrap"><div class="phone"><div class="screen">
+        <div class="greet">Buenas tardes, Laura</div><div class="date">Martes, 1 de diciembre</div>
+      </div><div class="dim"></div>
+      <div class="sheet" style="bottom:0;padding-bottom:30px">
+        <div class="field">Renovar el SOAT</div>
+        <div class="ruler"><i>30 min</i></div>
+        <div class="ticks"><span>15</span><span>30</span><span>1 h</span><span>1 h 30</span><span>2 h</span></div>
+        <div class="sug"><svg class="ico"><use href="#i-clock"/></svg>Cabe hoy a las 6:00 pm, después de la demo</div>
+        <div class="opts"><span>Hoy a las 6:00</span><span class="on">Esta semana</span><span>Plazo: jueves</span></div>
+        <button class="send" style="width:100%;height:52px;border-radius:16px;font-size:17px;font-weight:800;margin-top:16px">Agregar tarea</button>
+      </div></div><figcaption>Anotar</figcaption></figure>
+    </div>
+  </section>
+</div>
+
+<script>
+  for (const b of document.querySelectorAll('.theme button')) {
+    b.addEventListener('click', () => {
+      document.documentElement.dataset.theme = b.dataset.t
+      for (const o of document.querySelectorAll('.theme button')) o.setAttribute('aria-pressed', String(o === b))
+    })
+  }
+</script>
+</body>
+</html>

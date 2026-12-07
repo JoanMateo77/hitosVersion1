@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es" data-theme="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lógralo — variantes de captura de tareas</title>
+<link rel="stylesheet" href="../../../src/styles/tokens.css">
+<link rel="stylesheet" href="../../../src/styles/components.css">
+<link rel="stylesheet" href="../../../src/styles/today.css">
+<style>
+  /* Solo para esta maqueta: marco de teléfono y piezas que aún no existen en la app. */
+  html, body { height: auto; }
+  body { margin: 0; background: #e4e4ea; color: var(--text); font-family: var(--font); padding: 32px 24px 64px; }
+  .doc { max-width: 1320px; margin: 0 auto; }
+  .doc h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 6px; }
+  .doc > p { margin: 0 0 24px; color: var(--text-muted); max-width: 70ch; line-height: 1.5; }
+  .bar { display: flex; gap: 8px; margin-bottom: 24px; }
+  .variants { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; align-items: start; }
+  @media (max-width: 1100px) { .variants { grid-template-columns: 1fr; max-width: 420px; } }
+  .variant h2 { font-size: 17px; font-weight: 800; margin: 0 0 4px; }
+  .variant .tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--action-ink); background: var(--action); border-radius: 999px; padding: 2px 10px; margin-left: 6px; vertical-align: 2px; }
+  .variant dl { margin: 12px 0 0; font-size: 14px; line-height: 1.45; }
+  .variant dt { font-weight: 700; margin-top: 8px; }
+  .variant dd { margin: 0; color: var(--text-muted); }
+  .phone { position: relative; width: 100%; max-width: 390px; height: 760px; margin: 12px 0 0; background: var(--bg); border-radius: 36px; overflow: hidden; box-shadow: 0 0 0 8px #1c1c1e, 0 24px 48px rgba(0,0,0,.18); }
+  .phone__body { padding: 20px 20px 0; display: flex; flex-direction: column; gap: 14px; }
+  .phone__dim { position: absolute; inset: 0; background: rgba(0,0,0,.32); }
+  .kbd { position: absolute; left: 0; right: 0; bottom: 0; height: 250px; background: #d1d3d9; display: flex; align-items: center; justify-content: center; color: #6b6f7a; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+  [data-theme="oscuro"] .kbd { background: #2c2c2e; color: #8e8e93; }
+  html[data-theme="oscuro"] body { background: #101012; }
+
+  /* Piezas nuevas propuestas */
+  .cap-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; border: 0; }
+  .pill--on { background: var(--primary-soft); color: var(--action-text); }
+  .pill svg { width: 15px; height: 15px; }
+  .pill--ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--border-soft); color: var(--text-muted); }
+  .opt-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .meta { display: inline-flex; align-items: center; gap: 4px; }
+  .meta--due { color: var(--danger); font-weight: 600; }
+  .week-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+  .week-head .count { color: var(--text-muted); font-weight: 500; }
+  .bring { flex: none; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 0; background: var(--primary-soft); color: var(--action-text); font-size: 13px; font-weight: 700; }
+  .cap-inline { background: var(--surface); border-radius: 22px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 0 0 2px var(--primary); }
+  .cap-inline .input { border: 0; padding: 4px 2px; background: transparent; font-size: 16px; }
+  .sheetmock { position: absolute; left: 0; right: 0; background: var(--surface); border-radius: 24px 24px 0 0; padding: 10px 18px 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 -8px 32px rgba(0,0,0,.16); }
+  .sheetmock::before { content: ''; width: 36px; height: 5px; border-radius: 3px; background: var(--border); align-self: center; }
+  .sheetmock .capfield { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+  .sheetmock .capfield .input { flex: 1; border: 0; background: transparent; padding: 6px 0; font-size: 17px; font-weight: 500; }
+  .send { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--action); color: var(--action-ink); display: inline-flex; align-items: center; justify-content: center; }
+  .added { font-size: 13px; color: var(--text-muted); display: flex; justify-content: space-between; }
+  .form-label { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+  .cta { min-height: 50px; border: 0; border-radius: 14px; background: var(--action); color: var(--action-ink); font-size: 16px; font-weight: 700; }
+  .states { margin-top: 48px; background: var(--surface); border-radius: 20px; padding: 24px; }
+  .states h2 { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+  .states table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .states th, .states td { text-align: left; padding: 8px 10px; border-top: 1px solid var(--border-soft); vertical-align: top; }
+  .states th { border-top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+  .gap { color: var(--danger); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>Captura de tareas: tres variantes</h1>
+  <p>Mismos datos en las tres. La persona está anotando lo que debe salir en la semana: escribe "Enviar informe trimestral", lo deja en "Esta semana", con 1 h estimada y plazo el viernes. Debajo se ve la sección "Esta semana" de Hoy, que es igual en las tres. Usa los estilos reales de la app.</p>
+  <div class="bar">
+    <button class="chip chip--selected" id="t-light" onclick="setTheme('claro')">Claro</button>
+    <button class="chip" id="t-dark" onclick="setTheme('oscuro')">Oscuro</button>
+  </div>
+
+  <div class="variants">
+
+    <!-- A -->
+    <section class="variant">
+      <h2>A · En línea</h2>
+      <div class="phone">
+        <div class="phone__body">
+          <div class="today-later__head"><span class="section-title">Más tarde hoy</span></div>
+          <div class="cap-inline">
+            <input class="input" value="Enviar informe trimestral" aria-label="Tarea">
+            <div class="cap-pills">
+              <button class="pill pill--on">Esta semana</button>
+              <button class="pill pill--on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>1 h</button>
+              <button class="pill pill--on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>Viernes</button>
+            </div>
+            <div class="opt-row">
+              <button class="pill pill--ghost">Hoy</button>
+              <button class="pill pill--ghost">Mañana</button>
+              <button class="pill pill--on">Viernes</button>
+              <button class="pill pill--ghost">Otra fecha</button>
+            </div>
+          </div>
+          <ul class="today-list">
+            <li class="today-item"><span class="today-item__glyph"></span><span class="today-item__text"><span class="today-item__title">Demo de la app con amigos</span><span class="today-item__sub">5:00 pm–6:00 pm</span></span><span class="today-item__check"></span></li>
+            <li class="today-item"><span class="today-item__glyph"></span><span class="today-item__text"><span class="today-item__title">Pagar la factura del celular</span><span class="today-item__sub">15 min</span></span><span class="today-item__check"></span></li>
+          </ul>
+        </div>
+        <div class="kbd">TECLADO</div>
+      </div>
+      <dl>
+        <dt>Ventaja</dt><dd>Sin superficie nueva: el campo crece donde ya está.</dd>
+        <dt>Costo</dt><dd>Empuja la lista, y con el teclado abierto las opciones del plazo quedan apretadas. Anotar varias seguidas obliga a ver cómo salta la lista.</dd>
+        <dt>Esfuerzo</dt><dd>Bajo.</dd>
+      </dl>
+    </section>
+
+    <!-- B -->
+    <section class="variant">
+      <h2>B · Hoja de captura rápida <span class="tag">Recomendada</span></h2>
+      <div class="phone">
+        <div class="phone__body">
+          <div class="today-later__head"><span class="section-title">Más tarde hoy</span></div>
+          <ul class="today-list">
+            <li class="today-item"><span class="today-item__glyph"></span><span class="today-item__text"><span class="today-item__title">Demo de la app con amigos</span><span class="today-item__sub">5:00 pm–6:00 pm</span></span><span class="today-item__check"></span></li>
+            <li class="today-item"><span class="today-item__glyph"></span><span class="today-item__text"><span class="today-item__title">Pagar la factura del celular</span><span class="today-item__sub">15 min</span></span><span class="today-item__check"></span></li>
+          </ul>
+          <div class="week-head"><span class="section-title">Esta semana <span class="count">· 4</span></span></div>
+          <ul class="today-list">
+            <li class="today-item"><span class="today-item__text"><span class="today-item__title">Llamar al banco</span><span class="today-item__sub"><span class="meta">30 min</span></span></span><button class="bring">Hoy</button></li>
+            <li class="today-item"><span class="today-item__text"><span class="today-item__title">Revisar la moto</span><span class="today-item__sub">Sin tiempo estimado</span></span><button class="bring">Hoy</button></li>
+          </ul>
+        </div>
+        <div class="phone__dim"></div>
+        <div class="sheetmock" style="bottom:250px">
+          <div class="capfield">
+            <input class="input" value="Enviar informe trimestral" aria-label="Tarea">
+            <button class="send" aria-label="Agregar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          </div>
+          <div class="cap-pills">
+            <button class="pill pill--on">Esta semana</button>
+            <button class="pill pill--on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>1 h</button>
+            <button class="pill pill--on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>Viernes</button>
+          </div>
+          <div class="added"><span>2 agregadas a esta semana</span><span>Listo</span></div>
+        </div>
+        <div class="kbd">TECLADO</div>
+      </div>
+      <dl>
+        <dt>Ventaja</dt><dd>Pensada para vaciar la cabeza: cada envío agrega y la hoja sigue abierta con el teclado arriba. Tres píldoras; cada una abre sus opciones en la misma hoja. Es el gesto de captura rápida de las apps nativas de tareas.</dd>
+        <dt>Costo</dt><dd>Una capa sobre la pantalla. Hay que cuidar que la hoja siga al teclado en iOS.</dd>
+        <dt>Esfuerzo</dt><dd>Medio; reutiliza la hoja inferior que ya existe.</dd>
+      </dl>
+    </section>
+
+    <!-- C -->
+    <section class="variant">
+      <h2>C · Formulario completo</h2>
+      <div class="phone">
+        <div class="phone__body">
+          <div class="today-later__head"><span class="section-title">Más tarde hoy</span></div>
+          <ul class="today-list">
+            <li class="today-item"><span class="today-item__glyph"></span><span class="today-item__text"><span class="today-item__title">Demo de la app con amigos</span><span class="today-item__sub">5:00 pm–6:00 pm</span></span><span class="today-item__check"></span></li>
+          </ul>
+        </div>
+        <div class="phone__dim"></div>
+        <div class="sheetmock" style="bottom:0; gap:18px; padding-bottom:28px">
+          <div class="capfield"><input class="input" value="Enviar informe trimestral" aria-label="Tarea"></div>
+          <div><div class="form-label">Cuándo</div>
+            <div class="seg" style="display:flex"><span class="seg__btn">Hoy</span><span class="seg__btn seg__btn--active">Esta semana</span></div></div>
+          <div><div class="form-label">Tiempo estimado</div>
+            <div class="opt-row"><button class="pill pill--ghost">15 min</button><button class="pill pill--ghost">30 min</button><button class="pill pill--on">1 h</button><button class="pill pill--ghost">2 h</button><button class="pill pill--ghost">Otro</button></div></div>
+          <div><div class="form-label">Plazo</div>
+            <div class="opt-row"><button class="pill pill--ghost">Hoy</button><button class="pill pill--ghost">Mañana</button><button class="pill pill--on">Viernes</button><button class="pill pill--ghost">Otra fecha</button></div></div>
+          <button class="cta">Agregar tarea</button>
+        </div>
+      </div>
+      <dl>
+        <dt>Ventaja</dt><dd>Todo a la vista y con etiqueta; no hay nada que descubrir.</dd>
+        <dt>Costo</dt><dd>La más lenta: el teclado tapa las opciones, así que escribir y elegir son dos momentos. Pesa para "solo quiero anotarla".</dd>
+        <dt>Esfuerzo</dt><dd>Medio.</dd>
+      </dl>
+    </section>
+  </div>
+
+  <section class="states">
+    <h2>Estados de la fase 1</h2>
+    <table>
+      <tr><th>Estado</th><th>Qué ve la persona</th><th>Qué puede hacer</th><th>Hoy en el código</th></tr>
+      <tr><td>Cargando</td><td>La lista con sus datos en caché; la sección "Esta semana" aparece cuando llega.</td><td>Capturar.</td><td>Cubierto para hoy; <span class="gap">falta</span> para la semana.</td></tr>
+      <tr><td>Semana vacía</td><td>No se muestra la sección; la captura ofrece "Esta semana".</td><td>Capturar.</td><td><span class="gap">Falta</span></td></tr>
+      <tr><td>Semana con tareas</td><td>"Esta semana · N", plegada; filas con tiempo y plazo.</td><td>Traer a hoy, abrir, tachar.</td><td><span class="gap">Falta</span></td></tr>
+      <tr><td>Plazo hoy o vencido</td><td>La tarea sube a la lista de hoy con "Vence hoy" o "Venció ayer".</td><td>Tachar, mover el plazo.</td><td><span class="gap">Falta</span></td></tr>
+      <tr><td>Captura enviada</td><td>La fila aparece al instante; la hoja sigue abierta y cuenta las agregadas.</td><td>Seguir anotando o cerrar.</td><td>Cubierto solo para hoy.</td></tr>
+      <tr><td>Título vacío o solo espacios</td><td>El botón de enviar está apagado.</td><td>Escribir.</td><td>Cubierto.</td></tr>
+      <tr><td>Error de red al guardar</td><td>La fila se retira y un aviso ofrece "Reintentar" con el texto intacto.</td><td>Reintentar.</td><td>Parcial: avisa, <span class="gap">no conserva el texto</span>.</td></tr>
+      <tr><td>Migración sin aplicar</td><td>La captura solo ofrece "Hoy"; nada se rompe.</td><td>Capturar para hoy.</td><td><span class="gap">Falta</span></td></tr>
+      <tr><td>Lunes con pendientes</td><td>"De la semana pasada · N" con Traer y Descartar.</td><td>Traer todo, descartar todo.</td><td>Solo existe para ayer.</td></tr>
+      <tr><td>Sesión vencida</td><td>Vuelve al inicio de sesión; lo escrito se pierde.</td><td>Entrar de nuevo.</td><td>Comportamiento actual de la app.</td></tr>
+    </table>
+  </section>
+</div>
+<script>
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t
+    document.getElementById('t-light').classList.toggle('chip--selected', t === 'claro')
+    document.getElementById('t-dark').classList.toggle('chip--selected', t === 'oscuro')
+  }
+</script>
+</body>
+</html>
