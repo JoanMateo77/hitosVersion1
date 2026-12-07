@@ -136,7 +136,8 @@ test('the week view tray gives a task a day and the agenda shows it', async ({ b
   await page.screenshot({ path: path.join(SHOTS, 'agenda-semana__390__claro.png') })
 
   const days = tray.getByRole('group', { name: 'Elegir día para "Llamar al banco por la tarjeta"' })
-  await days.locator('button:not([disabled])').last().click()
+  // Hoy siempre está habilitado y su día viene abierto: la tarea se ve en la agenda sea cual sea el día de la semana.
+  await days.locator('.wk-tray__day--today').click()
   await expect.poll(() => patches.length).toBe(1)
   expect(patches[0]).toEqual({ plan_date: expect.any(String) })
   await expect(tray.getByText('Sin día · 4')).toBeVisible()
