@@ -1,10 +1,34 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { IconSparkle } from '@/components/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import type { CalendarEvent, Goal, Habit, HabitCheck, HabitSkip, ScheduleBlock, Session, Task } from '@/lib/types'
 import { listGoals, markGoalReviewed, setGoalStatus } from '@/services/goals'
-import { createUserTask, listTasksForDate, moveTaskToDate, setTaskStatus } from '@/services/tasks'
+import {
+  createTask,
+  deleteTask,
+  listTasksForWeek,
+  moveTaskToDate,
+  moveTasksToWeek,
+  setTaskStatus,
+  updateTask,
+  type TaskPatch,
+} from '@/services/tasks'
+import {
+  capacityLabel,
+  dayLoad,
+  earlierThisWeek,
+  freeMinutesLeft,
+  lastWeekLeftovers,
+  sortForWeek,
+  surfacesToday,
+  unscheduled,
+  weekLoad,
+} from '@/domain/weekTasks'
+import { dropPatch, undoPatch } from '@/domain/taskDrop'
+import { eventSpan, sessionSpan } from '@/domain/agenda'
+import { timeToMinutes } from '@/domain/clock'
+import { useTaskDrag } from '@/screens/tasks/useTaskDrag'
 import { listScheduleForUser } from '@/services/schedule'
 import {
   closeStaleSessions,
@@ -36,7 +60,7 @@ import {
   skipSetOf,
 } from '@/domain/habits'
 import { compareEvents } from '@/domain/calendar'
-import { carryoverCandidates, findForgottenGoal, goalsDueForReview } from '@/domain/dailyPlan'
+import { findForgottenGoal, goalsDueForReview } from '@/domain/dailyPlan'
 import {
   activeBlocksOf,
   activeCommittedWeekdays,
@@ -55,11 +79,14 @@ import { TodayStats, WeekStrip } from '@/screens/today/TodayStats'
 import { NextStep, QuickNote, type StageProgress } from '@/screens/today/TodayHero'
 import { TodayVoice } from '@/screens/today/TodayVoice'
 import { LaterSection, type LaterLookup } from '@/screens/today/TodayLater'
+import { TodayWeek } from '@/screens/today/TodayWeek'
+import { TaskCapture, type CaptureScope, type CapturedTask } from '@/screens/today/TaskCapture'
+import { TaskSheet } from '@/screens/tasks/TaskSheet'
 import { goalsInView } from '@/domain/goals'
 import { frameForStreak } from '@/domain/frames'
 import { formatHeaderDate, greeting, laterTodayItems, nextPendingSession, type LaterItem } from '@/domain/today'
 import { UserAvatar } from '@/components/UserAvatar'
-import { addDays, todayISO } from '@/lib/date'
+import { addDays, startOfWeek, todayISO } from '@/lib/date'
 import { friendlyError } from '@/lib/errors'
 import { LoadingScreen } from '@/components/LoadingScreen'
 import { SkeletonList } from '@/components/Skeleton'
@@ -84,8 +111,10 @@ type TodaySnapshot = {
   blocks: ScheduleBlock[]
   sessions: Session[]
   history: Session[]
+  /** Todo lo de la semana en curso: con día y sin día. */
   tasks: Task[]
-  yesterdayPending: Task[]
+  prevWeekTasks: Task[]
+  weekAvailable: boolean
   events: CalendarEvent[]
   habits: Habit[]
   habitChecks: HabitCheck[]
@@ -131,6 +160,7 @@ export function Today() {
   const { userId, displayName, profile } = useSession()
   const navigate = useNavigate()
   const today = todayISO()
+  const monday = startOfWeek(today)
 
   // Cache de sesión: al volver a Hoy se pinta al instante lo último y se revalida por
   // detrás (sin skeleton). La clave incluye la fecha: un día nuevo carga en frío.
@@ -142,8 +172,9 @@ export function Today() {
   const [sessions, setSessions] = useState<Session[]>(cached?.sessions ?? [])
   const [history, setHistory] = useState<Session[]>(cached?.history ?? [])
   const [tasks, setTasks] = useState<Task[]>(cached?.tasks ?? [])
-  // Tareas propias de ayer que quedaron pendientes (carryover honesto, sin culpa).
-  const [yesterdayPending, setYesterdayPending] = useState<Task[]>(cached?.yesterdayPending ?? [])
+  // La semana pasada solo importa por lo que quedó pendiente (cierre de semana, sin arrastre silencioso).
+  const [prevWeekTasks, setPrevWeekTasks] = useState<Task[]>(cached?.prevWeekTasks ?? [])
+  const [weekAvailable, setWeekAvailable] = useState(cached?.weekAvailable ?? false)
   const [events, setEvents] = useState<CalendarEvent[]>(cached?.events ?? [])
   const [habits, setHabits] = useState<Habit[]>(cached?.habits ?? [])
   const [habitChecks, setHabitChecks] = useState<HabitCheck[]>(cached?.habitChecks ?? [])
@@ -155,13 +186,8 @@ export function Today() {
   const [loading, setLoading] = useState(cached === undefined)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [newTitle, setNewTitle] = useState('')
-  const [addingTask, setAddingTask] = useState(false)
-  // Al abrir la entrada de tarea, el foco va al campo (sin autoFocus en el JSX).
-  const addInputRef = useRef<HTMLInputElement | null>(null)
-  useEffect(() => {
-    if (addingTask) addInputRef.current?.focus()
-  }, [addingTask])
+  const [capture, setCapture] = useState<CaptureScope | null>(null)
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null)
   const [pickingSpontaneous, setPickingSpontaneous] = useState(false)
   // Tras un ✓ rápido ofrecemos anotar el avance: es el camino más usado y el
   // diario de la meta no debería quedarse sin entradas justo ahí.
@@ -196,20 +222,20 @@ export function Today() {
           loadedHistory,
           loadedHabits,
           loadedChecks,
-          loadedYesterday,
+          loadedPrevWeek,
           loadedOverrides,
           loadedSkips,
           loadedMilestones,
         ] = await Promise.all([
           listGoals(userId),
           listScheduleForUser(userId),
-          listTasksForDate(userId, today),
+          listTasksForWeek(userId, monday),
           listEventsInRange(userId, today, today),
           // 120 días para la racha; incluye la semana en curso.
           listSessionsInRange(userId, addDays(today, -119), addDays(today, -1)),
           listHabits(userId).catch(() => []),
           listHabitChecksInRange(userId, addDays(today, -119), today).catch(() => []),
-          listTasksForDate(userId, addDays(today, -1)).catch(() => []),
+          listTasksForWeek(userId, addDays(monday, -7)).catch(() => ({ tasks: [], available: false })),
           listHabitOverridesInRange(userId, today, today).catch(() => []),
           listHabitSkipsInRange(userId, today, today).catch(() => []),
           milestoneProgressByGoal(userId).catch(() => new Map() as MilestoneProgress),
@@ -230,7 +256,8 @@ export function Today() {
           setBlocks(loadedBlocks)
           setSessions(todaySessionList)
           setHistory(loadedHistory)
-          setTasks(loadedTasks)
+          setTasks(loadedTasks.tasks)
+          setWeekAvailable(loadedTasks.available)
           setEvents(loadedEvents)
           setMilestones(loadedMilestones)
           // Si hoy está reorganizado (0015), las horas del día reemplazan a las
@@ -239,7 +266,7 @@ export function Today() {
           setHabits(loadedHabits.map((h) => habitWithDayTimes(h, overrideByHabit.get(h.id))))
           setHabitChecks(loadedChecks)
           setHabitSkips(loadedSkips)
-          setYesterdayPending(carryoverCandidates(loadedYesterday))
+          setPrevWeekTasks(loadedPrevWeek.tasks)
         }
       } catch (err) {
         if (active) setError(friendlyError(err, 'No se pudo cargar tu día.'))
@@ -252,7 +279,7 @@ export function Today() {
     return () => {
       active = false
     }
-  }, [userId, today, refreshKey, cacheKey])
+  }, [userId, today, monday, refreshKey, cacheKey])
 
   // Al volver a la app (cambiar de pestaña, reabrir la PWA) refrescamos el día.
   useEffect(() => {
@@ -271,7 +298,8 @@ export function Today() {
     sessions,
     history,
     tasks,
-    yesterdayPending,
+    prevWeekTasks,
+    weekAvailable,
     events,
     habits,
     habitChecks,
@@ -416,10 +444,35 @@ export function Today() {
     )
   }
 
+  // Hoy: lo de hoy y lo de la semana cuyo plazo ya llegó, que no puede quedarse escondido.
   const userTasks = useMemo(
-    () => tasks.filter((t) => t.source === 'user' && t.status !== 'postponed'),
-    [tasks],
+    () =>
+      tasks.filter(
+        (t) => t.source === 'user' && t.status !== 'postponed' && (t.planDate === today || surfacesToday(t, today)),
+      ),
+    [tasks, today],
   )
+  const weekList = useMemo(
+    () => sortForWeek(unscheduled(tasks, monday).filter((t) => !surfacesToday(t, today))),
+    [tasks, monday, today],
+  )
+  const earlierPending = useMemo(() => earlierThisWeek(tasks, today), [tasks, today])
+  const leftovers = useMemo(() => lastWeekLeftovers(prevWeekTasks, monday), [prevWeekTasks, monday])
+  const openTask = openTaskId ? (tasks.find((t) => t.id === openTaskId) ?? null) : null
+
+  // Capacidad: lo estimado de las tareas de hoy frente al tiempo libre que dejan sesiones y eventos.
+  const capacity = useMemo(() => {
+    const spans = [
+      ...sessions.map((x) => sessionSpan(x.plannedTime, x.targetKind, x.targetValue)),
+      ...events.map(eventSpan),
+    ]
+    const busy = spans
+      .filter((sp): sp is { start: string; end: string } => sp.start !== null && sp.end !== null)
+      .map((sp) => ({ startMin: timeToMinutes(sp.start), endMin: timeToMinutes(sp.end) }))
+    const now = new Date()
+    const load = dayLoad(userTasks, freeMinutesLeft(busy, now.getHours() * 60 + now.getMinutes()))
+    return load ? capacityLabel(load) : null
+  }, [sessions, events, userTasks])
   const todayEvents = useMemo(() => [...events].sort(compareEvents), [events])
 
   const reviewDue = useMemo(() => goalsDueForReview(goals), [goals])
@@ -583,39 +636,117 @@ export function Today() {
     )
   }
 
-  function addTask(e: SubmitEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const title = newTitle.trim()
-    if (!title) return
-    setNewTitle('')
-    setAddingTask(false)
+  function saveCaptured(c: CapturedTask) {
+    setCapture(null)
     void withErrorHandling(async () => {
-      const created = await createUserTask(userId, title, today)
+      const created = await createTask(userId, {
+        title: c.title,
+        planDate: c.scope === 'today' ? today : null,
+        weekStart: monday,
+        durationMin: c.durationMin,
+        dueDate: c.dueDate,
+      })
       setTasks((prev) => [...prev, created])
+      if (c.scope === 'week') toast('Anotada para esta semana.', 'success')
     })
   }
 
-  function bringYesterdayTasks() {
-    const pending = yesterdayPending
-    setYesterdayPending([])
+  /** Cambio de una tarea con su reverso si el servidor no lo acepta. */
+  function changeTask(task: Task, optimistic: Partial<Task>, save: () => Promise<Task>, done?: string) {
+    patchTask(task.id, optimistic)
     void withErrorHandling(
       async () => {
-        const moved = await Promise.all(pending.map((t) => moveTaskToDate(t.id, today)))
-        setTasks((prev) => [...prev, ...moved])
-        toast(moved.length === 1 ? 'Tarea traída a hoy.' : 'Tareas traídas a hoy.', 'success')
+        patchTask(task.id, await save())
+        if (done) toast(done, 'success')
       },
-      () => setYesterdayPending(pending),
+      () => patchTask(task.id, task),
     )
   }
 
-  function dismissYesterdayTasks() {
-    const pending = yesterdayPending
-    setYesterdayPending([])
+  const { handleProps: dragHandle } = useTaskDrag((id, target) => {
+    const task = tasks.find((t) => t.id === id)
+    const patch = task ? dropPatch(task, target, today, monday) : null
+    if (!task || !patch) return
+    const undo = undoPatch(task, patch)
+    changeTask(task, patch, () => updateTask(task.id, patch))
+    toast(patch.planDate === null ? 'Pasó a esta semana.' : 'Pasó a hoy.', 'default', {
+      action: { label: 'Deshacer', onAction: () => changeTask({ ...task, ...patch }, undo, () => updateTask(task.id, undo)) },
+    })
+  })
+
+  function moveToToday(task: Task) {
+    changeTask(task, { planDate: today }, () => moveTaskToDate(task.id, today), 'Pasó a hoy.')
+  }
+
+  function saveTask(task: Task, patch: TaskPatch) {
+    setOpenTaskId(null)
+    const optimistic: Partial<Task> = { ...patch }
+    if (patch.planDate === null) optimistic.startTime = null
+    changeTask(task, optimistic, () => updateTask(task.id, patch))
+  }
+
+  function removeTask(task: Task) {
+    setOpenTaskId(null)
+    setTasks((prev) => prev.filter((t) => t.id !== task.id))
+    void withErrorHandling(
+      async () => {
+        await deleteTask(task.id)
+        toast('Tarea eliminada.')
+      },
+      () => setTasks((prev) => [...prev, task]),
+    )
+  }
+
+  function bringEarlier() {
+    const pending = earlierPending
+    setTasks((prev) => prev.map((t) => (pending.includes(t) ? { ...t, planDate: today } : t)))
+    void withErrorHandling(
+      async () => {
+        const moved = await Promise.all(pending.map((t) => moveTaskToDate(t.id, today)))
+        setTasks((prev) => prev.map((t) => moved.find((m) => m.id === t.id) ?? t))
+        toast(moved.length === 1 ? 'Tarea traída a hoy.' : 'Tareas traídas a hoy.', 'success')
+      },
+      () => setTasks((prev) => prev.map((t) => pending.find((p) => p.id === t.id) ?? t)),
+    )
+  }
+
+  function dismissEarlier() {
+    const pending = earlierPending
+    setTasks((prev) => prev.map((t) => (pending.includes(t) ? { ...t, status: 'postponed' } : t)))
     void withErrorHandling(
       async () => {
         await Promise.all(pending.map((t) => setTaskStatus(t.id, 'postponed')))
       },
-      () => setYesterdayPending(pending),
+      () => setTasks((prev) => prev.map((t) => pending.find((p) => p.id === t.id) ?? t)),
+    )
+  }
+
+  function bringLeftovers() {
+    const moving = leftovers
+    const ids = new Set(moving.map((t) => t.id))
+    setPrevWeekTasks((prev) => prev.filter((t) => !ids.has(t.id)))
+    setTasks((prev) => [...prev, ...moving.map((t) => ({ ...t, planDate: null, startTime: null, weekStart: monday }))])
+    void withErrorHandling(
+      async () => {
+        await moveTasksToWeek([...ids], monday)
+        toast(moving.length === 1 ? 'Tarea traída a esta semana.' : 'Tareas traídas a esta semana.', 'success')
+      },
+      () => {
+        setTasks((prev) => prev.filter((t) => !ids.has(t.id)))
+        setPrevWeekTasks((prev) => [...prev, ...moving])
+      },
+    )
+  }
+
+  function dismissLeftovers() {
+    const dropping = leftovers
+    const ids = new Set(dropping.map((t) => t.id))
+    setPrevWeekTasks((prev) => prev.filter((t) => !ids.has(t.id)))
+    void withErrorHandling(
+      async () => {
+        await Promise.all(dropping.map((t) => setTaskStatus(t.id, 'postponed')))
+      },
+      () => setPrevWeekTasks((prev) => [...prev, ...dropping]),
     )
   }
 
@@ -685,6 +816,8 @@ export function Today() {
     onResume: resumeClosed,
     onReopen: reopen,
     onOpen: (s) => navigate(`/sesion/${s.id}`),
+    onOpenTask: (id) => setOpenTaskId(id),
+    dragHandle: weekAvailable ? dragHandle : undefined,
   }
 
   return (
@@ -774,18 +907,53 @@ export function Today() {
         done={laterItems.filter((i) => i.done)}
         lookup={laterLookup}
         hasPartialSession={todaySessions.some((x) => x.session.status === 'partial')}
-        yesterday={yesterdayPending}
-        onBringYesterday={bringYesterdayTasks}
-        onDismissYesterday={dismissYesterdayTasks}
-        addTask={{
-          open: addingTask,
-          title: newTitle,
-          inputRef: addInputRef,
-          onToggle: () => setAddingTask((v) => !v),
-          onTitle: setNewTitle,
-          onSubmit: addTask,
-        }}
+        today={today}
+        earlier={earlierPending}
+        onBringEarlier={bringEarlier}
+        onDismissEarlier={dismissEarlier}
+        onAdd={() => setCapture('today')}
+        capacity={capacity}
       />
+
+      {weekAvailable && (
+        <TodayWeek
+          tasks={weekList}
+          load={weekLoad(weekList, monday)}
+          today={today}
+          leftovers={leftovers}
+          onAdd={() => setCapture('week')}
+          onOpen={(t) => setOpenTaskId(t.id)}
+          onToday={moveToToday}
+          onBringLeftovers={bringLeftovers}
+          onDismissLeftovers={dismissLeftovers}
+          dragHandle={dragHandle}
+        />
+      )}
+
+      {capture && (
+        <TaskCapture
+          today={today}
+          initialScope={capture}
+          weekAvailable={weekAvailable}
+          onSave={saveCaptured}
+          onClose={() => setCapture(null)}
+        />
+      )}
+
+      {openTask && (
+        <TaskSheet
+          task={openTask}
+          today={today}
+          weekAvailable={weekAvailable}
+          onSave={(patch) => saveTask(openTask, patch)}
+          onToggleDone={() => {
+            setOpenTaskId(null)
+            toggleTask(openTask)
+          }}
+          onDelete={() => removeTask(openTask)}
+          onClose={() => setOpenTaskId(null)}
+        />
+      )}
 
       {actionError && (
         <div className="alert alert--error" role="alert">

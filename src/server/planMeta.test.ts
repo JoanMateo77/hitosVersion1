@@ -17,6 +17,7 @@ function deps(over: Partial<PlanMetaDeps> = {}): PlanMetaDeps {
       criteria: vi.fn(async () => [{ text: 'Tengo la moto', why: 'Resultado' }]),
       goalType: vi.fn(async () => ({ key: 'finanzas', reason: 'Quieres comprar algo', alternatives: [] })),
       day: vi.fn(async () => ({ reply: 'Armé tu día.', items: [], questions: [], assumptions: [] })),
+      week: vi.fn(async () => ({ reply: 'Repartí tu semana.', assignments: [], notes: [] })),
     },
     takeQuota: () => refund,
     loadSignals: vi.fn(async () => ['Completas el 80% de tus sesiones.']),
@@ -130,7 +131,7 @@ describe('handlePlanMeta', () => {
   it('503 si no hay clave configurada y 502 si el modelo falla', async () => {
     expect((await handlePlanMeta(req({ title: 'x' }), deps({ planner: null }))).status).toBe(503)
     const boom = async () => Promise.reject(new Error('boom'))
-    const failing = deps({ planner: { plan: boom, questions: boom, refine: boom, chat: boom, criteria: boom, goalType: boom, day: boom } })
+    const failing = deps({ planner: { plan: boom, questions: boom, refine: boom, chat: boom, criteria: boom, goalType: boom, day: boom, week: boom } })
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await handlePlanMeta(req({ title: 'x' }), failing)).status).toBe(502)
     // El fallo de la IA no le gasta el uso a la persona.
@@ -282,5 +283,61 @@ describe('acción day', () => {
     expect(res.status).toBe(502)
     expect(take).toHaveBeenCalledTimes(1)
     expect(refund).toHaveBeenCalledTimes(1)
+  })
+
+  it('day passes on the week tasks, validated and capped', async () => {
+    const d = deps()
+    const week = [
+      { id: 'w1', title: 'Informe', durationMin: 60, area: 'carrera', due: '2026-12-04' },
+      { id: 'w2', title: 'Moto', durationMin: 9999, area: 'hackeo', due: '2026-02-31' },
+      { id: 3, title: 'sin id' },
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, title: `T${i}` })),
+    ]
+    await handlePlanMeta(req(dayBody({ week })), d)
+    const ctx = (d.planner!.day as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    expect(ctx.week[0]).toEqual({ id: 'w1', title: 'Informe', durationMin: 60, area: 'carrera', due: '2026-12-04' })
+    expect(ctx.week[1]).toEqual({ id: 'w2', title: 'Moto', durationMin: null, area: null, due: null })
+    expect(ctx.week).toHaveLength(30)
+  })
+})
+
+const weekBody = (over: Record<string, unknown> = {}) => ({
+  action: 'week',
+  today: '2026-12-01',
+  days: [
+    { date: '2026-12-01', freeMin: 240, placed: ['Reunión'] },
+    { date: '2026-11-30', freeMin: 500, placed: [] },
+    { date: '2026-12-02', freeMin: 99999, placed: [1, 'Gimnasio'] },
+  ],
+  tasks: [{ id: 'w1', title: 'Informe', durationMin: 60, due: '2026-12-04' }],
+  message: 'el jueves no puedo',
+  ...over,
+})
+
+describe('acción week', () => {
+  it('valida días y tareas y llama al planner con la cuota', async () => {
+    const take = vi.fn(() => refund)
+    const d = deps({ takeQuota: take })
+    const res = await handlePlanMeta(req(weekBody()), d)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ reply: 'Repartí tu semana.', assignments: [], notes: [] })
+    expect(take).toHaveBeenCalledTimes(1)
+    const ctx = (d.planner!.week as ReturnType<typeof vi.fn>).mock.calls[0][0]
+    // Un día pasado se descarta; los minutos se acotan; solo textos en "placed".
+    expect(ctx.days).toEqual([
+      { date: '2026-12-01', freeMin: 240, placed: ['Reunión'] },
+      { date: '2026-12-02', freeMin: 1440, placed: ['Gimnasio'] },
+    ])
+    expect(ctx.message).toBe('el jueves no puedo')
+  })
+
+  it('sin tareas, sin días o con fecha inválida es 400 y no cobra', async () => {
+    const take = vi.fn(() => refund)
+    const d = deps({ takeQuota: take })
+    expect((await handlePlanMeta(req(weekBody({ tasks: [] })), d)).status).toBe(400)
+    expect((await handlePlanMeta(req(weekBody({ days: [] })), d)).status).toBe(400)
+    expect((await handlePlanMeta(req(weekBody({ today: 'hoy' })), d)).status).toBe(400)
+    expect((await handlePlanMeta(req(weekBody({ message: 'a'.repeat(601) })), d)).status).toBe(400)
+    expect(take).not.toHaveBeenCalled()
   })
 })

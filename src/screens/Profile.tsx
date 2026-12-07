@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import { deleteAccount, signOut } from '@/services/auth'
-import { setDailyDigestTime, updateRhythm, uploadAvatar } from '@/services/profile'
+import { setDailyDigestTime, setFocusTimes, updateRhythm, uploadAvatar } from '@/services/profile'
+import { FocusTimesPicker } from '@/screens/tasks/FocusTimesPicker'
 import { disablePush, enablePush, getPushState } from '@/lib/push'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import {
@@ -115,6 +116,15 @@ export function ProfileScreen() {
       setProfile(updated)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar. Inténtalo de nuevo.')
+    }
+  }
+
+  async function saveFocusTimes(times: { focusMinutes: number; breakMinutes: number }) {
+    setError(null)
+    try {
+      setProfile(await setFocusTimes(userId, times))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron guardar los tiempos de enfoque.')
     }
   }
 
@@ -267,6 +277,19 @@ export function ProfileScreen() {
             </button>
           </div>
         </div>
+      </section>
+
+      {/* ----- Enfoque de tareas: el pomodoro es opcional; aquí solo se ajusta ----- */}
+      <section className="card stack stack--sm" aria-label="Enfoque de tareas">
+        <h2 className="section-title">Enfoque de tareas</h2>
+        <p className="small muted" style={{ margin: 0 }}>
+          Ciclos para cuando quieras concentrarte en una tarea. Se usan solo si eliges Enfocarme.
+        </p>
+        <FocusTimesPicker
+          focusMinutes={profile.focusMinutes}
+          breakMinutes={profile.breakMinutes}
+          onChange={(times) => void saveFocusTimes(times)}
+        />
       </section>
 
       {/* ----- Tu marco: identidad de constancia (racha de días comprometidos) ----- */}

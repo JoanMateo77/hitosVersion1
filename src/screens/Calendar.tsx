@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useSession } from '@/app/session'
-import type { CalendarEvent, Goal, Habit, HabitCheck, HabitSkip, ScheduleBlock, Session } from '@/lib/types'
+import type { CalendarEvent, Goal, Habit, HabitCheck, HabitSkip, ScheduleBlock, Session, Task } from '@/lib/types'
 import { listGoals } from '@/services/goals'
 import {
   clearHabitDayOverride,
@@ -50,9 +50,24 @@ import { AddSheet } from '@/screens/calendar/AddSheet'
 import { AreaColorPicker } from '@/screens/calendar/AreaColorPicker'
 import { DAY_AREAS, type DayArea } from '@/domain/dayPlan'
 import { DayPlannerSheet } from '@/screens/calendar/DayPlannerSheet'
-import { buildDayPlannerContext } from '@/screens/calendar/dayPlannerItems'
+import { WeekPlannerSheet } from '@/screens/calendar/WeekPlannerSheet'
+import { weekPlanDay } from '@/domain/weekPlan'
+import { buildDayPlannerContext, weekTasksForAi } from '@/screens/calendar/dayPlannerItems'
 import type { DayOpExecutors } from '@/domain/dayOps'
-import { createUserTask, deleteTask } from '@/services/tasks'
+import {
+  createTask as createTaskRow,
+  deleteTask,
+  listTasksForAgenda,
+  setTaskStatus,
+  updateTask,
+  type TaskPatch,
+} from '@/services/tasks'
+import { gapSuggestions, sortForWeek, unscheduled, weekLoad } from '@/domain/weekTasks'
+import { dropPatch, undoPatch } from '@/domain/taskDrop'
+import { useTaskDrag } from '@/screens/tasks/useTaskDrag'
+import { GapSheet } from '@/screens/calendar/GapSheet'
+import { TaskSheet } from '@/screens/tasks/TaskSheet'
+import { WeekTray } from '@/screens/calendar/WeekTray'
 import { BlockEditSection, ScopeSave } from '@/screens/calendar/BlockEditSection'
 import { dueBlocksForDate } from '@/domain/sessions'
 import { applyScheduleChange, listScheduleForGoal, listScheduleForUser } from '@/services/schedule'
@@ -80,6 +95,7 @@ import {
   formatWeekday,
   formatWeekRange,
   isToday,
+  startOfWeek,
   todayISO,
 } from '@/lib/date'
 import { LoadingScreen } from '@/components/LoadingScreen'
@@ -112,6 +128,9 @@ type CalSnapshot = {
   habitChecks: HabitCheck[]
   habitOverrides: HabitDayOverride[]
   habitSkips: HabitSkip[]
+  /** Con día en el rango y, en la vista de semana, también las de la semana sin día. */
+  tasks: Task[]
+  weekTasksAvailable: boolean
 }
 
 /** Mensaje al guardar la hora de una sesión (o de su bloque recurrente). */
@@ -241,6 +260,9 @@ export function Calendar() {
   )
   // Saltos ("saltar hoy") del rango visible (0016): día no aplicable para el hábito.
   const [habitSkips, setHabitSkips] = useState<HabitSkip[]>(cached?.habitSkips ?? [])
+  const [tasks, setTasks] = useState<Task[]>(cached?.tasks ?? [])
+  const [weekTasksAvailable, setWeekTasksAvailable] = useState(cached?.weekTasksAvailable ?? false)
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null)
   // block null = sesión espontánea (una sola fecha, sin recurrencia): se le pone
   // hora a esa sesión y se puede quitar. block presente = compromiso recurrente.
   const [timeSheet, setTimeSheet] = useState<{ goal: Goal; block: ScheduleBlock | null; session: Session | null } | null>(null)
@@ -261,6 +283,8 @@ export function Calendar() {
   const [organizing, setOrganizing] = useState<string | null>(() =>
     params.get('organizar') === '1' ? (initialDate ?? todayISO()) : null,
   )
+  // "Repartir con IA" de la vista Semana.
+  const [planningWeek, setPlanningWeek] = useState(false)
   // Sesiones proyectadas que la IA materializó: clave del borrador → id real
   // (la clave "p-…" deja de existir al materializar; deshacer la necesita).
   // Deshacer devuelve la hora pero la sesión queda materializada (fila real):
@@ -271,6 +295,8 @@ export function Calendar() {
   const [planning, setPlanning] = useState<string | null>(null)
   // Día para el que se abrió la hoja del "+".
   const [adding, setAdding] = useState<string | null>(null)
+  // Hueco libre tocado con tareas de la semana que caben: se ofrecen antes del formulario.
+  const [gapPick, setGapPick] = useState<{ day: string; startMin: number; endMin: number; suggestions: Task[] } | null>(null)
   // Reloj de la línea "Ahora": un tick por minuto alcanza.
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -286,7 +312,7 @@ export function Calendar() {
     async function load() {
       try {
         setError(null)
-        const [evs, gs, blks, sess, habs, checks, ovr, skips] = await Promise.all([
+        const [evs, gs, blks, sess, habs, checks, ovr, skips, tks] = await Promise.all([
           listEventsInRange(userId, from, to),
           listGoals(userId),
           listScheduleForUser(userId),
@@ -296,6 +322,7 @@ export function Calendar() {
           listHabitChecksInRange(userId, from, to).catch(() => [] as HabitCheck[]),
           listHabitOverridesInRange(userId, from, to).catch(() => [] as HabitDayOverride[]),
           listHabitSkipsInRange(userId, from, to).catch(() => [] as HabitSkip[]),
+          listTasksForAgenda(userId, from, to).catch(() => ({ tasks: [] as Task[], available: false })),
         ])
         if (!active) return
         setEvents(evs)
@@ -306,6 +333,8 @@ export function Calendar() {
         setHabitChecks(checks)
         setHabitOverrides(ovr)
         setHabitSkips(skips)
+        setTasks(tks.tasks)
+        setWeekTasksAvailable(tks.available)
         loadedKeyRef.current = cacheKey
       } catch (err) {
         if (active) setError(friendlyError(err, 'No se pudo cargar tu agenda.'))
@@ -330,6 +359,8 @@ export function Calendar() {
     habitChecks,
     habitOverrides,
     habitSkips,
+    tasks,
+    weekTasksAvailable,
   })
 
   const eventsByDate = useMemo(() => groupByDate(events), [events])
@@ -352,6 +383,8 @@ export function Calendar() {
   }, [goals])
 
   const today = todayISO()
+  const weekTray = useMemo(() => sortForWeek(unscheduled(tasks, week[0])), [tasks, week])
+  const openTask = openTaskId ? (tasks.find((t) => t.id === openTaskId) ?? null) : null
 
   /** Sesiones del día: filas reales + proyección del compromiso hacia adelante. */
   function daySessions(day: string): DayAgendaSession[] {
@@ -440,6 +473,46 @@ export function Calendar() {
           ? err.message
           : 'No se pudo marcar el evento.'
       toast(friendly)
+    }
+  }
+
+  /** Cambio de una tarea, optimista, con su reverso si el servidor no lo acepta. */
+  async function changeTask(task: Task, optimistic: Partial<Task>, save: () => Promise<Task>, failMsg: string) {
+    setTasks((prev) => prev.map((x) => (x.id === task.id ? { ...x, ...optimistic } : x)))
+    try {
+      const updated = await save()
+      setTasks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
+    } catch (err) {
+      setTasks((prev) => prev.map((x) => (x.id === task.id ? task : x)))
+      toast(friendlyError(err, failMsg))
+    }
+  }
+
+  function toggleTask(task: Task) {
+    const next = task.status === 'done' ? 'pending' : 'done'
+    void changeTask(task, { status: next }, () => setTaskStatus(task.id, next), 'No se pudo marcar la tarea.')
+  }
+
+  function saveTask(task: Task, patch: TaskPatch) {
+    setOpenTaskId(null)
+    const optimistic: Partial<Task> = { ...patch }
+    if (patch.planDate === null) optimistic.startTime = null
+    void changeTask(task, optimistic, () => updateTask(task.id, patch), 'No se pudo guardar la tarea.')
+  }
+
+  function assignTaskDay(task: Task, day: string) {
+    void changeTask(task, { planDate: day }, () => updateTask(task.id, { planDate: day }), 'No se pudo mover la tarea.')
+  }
+
+  async function removeTask(task: Task) {
+    setOpenTaskId(null)
+    setTasks((prev) => prev.filter((x) => x.id !== task.id))
+    try {
+      await deleteTask(task.id)
+      toast('Tarea eliminada.')
+    } catch (err) {
+      setTasks((prev) => [...prev, task])
+      toast(friendlyError(err, 'No se pudo eliminar la tarea.'))
     }
   }
 
@@ -765,7 +838,27 @@ export function Calendar() {
         setSessions((prev) => [...prev, created])
         return created.id
       },
-      createTask: async (op) => (await createUserTask(userId, op.title, day, op.area)).id,
+      createTask: async (op) => {
+        const created = await createTaskRow(userId, {
+          title: op.title,
+          planDate: op.scope === 'week' ? null : day,
+          weekStart: startOfWeek(day),
+          startTime: op.scope === 'week' ? null : (op.start ?? null),
+          durationMin: op.durationMin,
+          dueDate: op.due,
+          area: op.area,
+        })
+        setTasks((prev) => [...prev, created])
+        return created.id
+      },
+      scheduleTask: async (op) => {
+        const updated = await updateTask(op.taskId, { planDate: day, startTime: op.start })
+        setTasks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
+      },
+      unscheduleTask: async (taskId, weekStart) => {
+        const updated = await updateTask(taskId, { planDate: null, weekStart })
+        setTasks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
+      },
       moveEvent: async (op) => {
         const e = events.find((x) => x.id === op.eventId)
         if (!e) throw new Error('event_not_found')
@@ -799,11 +892,54 @@ export function Calendar() {
         await deleteSession(id)
         setSessions((prev) => prev.filter((x) => x.id !== id))
       },
-      deleteTask,
+      deleteTask: async (id) => {
+        await deleteTask(id)
+        setTasks((prev) => prev.filter((x) => x.id !== id))
+      },
     }
   }
 
   /** Toca un hueco libre → editor "Con horario" prellenado al inicio del hueco. */
+  /** Hueco tocado: si hay tareas de la semana que caben, se ofrecen; si no, el formulario de siempre. */
+  function openGap(day: string, startMin: number, endMin: number) {
+    const suggestions = gapSuggestions(tasks, startOfWeek(day), endMin - startMin)
+    if (suggestions.length === 0) planGap(day, startMin, endMin)
+    else setGapPick({ day, startMin, endMin, suggestions })
+  }
+
+  /** Pone una tarea de la semana en un día (y una hora, si viene de un hueco), con "Deshacer". */
+  function placeTask(task: Task, day: string, startTime: string | null) {
+    const patch = { planDate: day, startTime }
+    const undo = undoPatch(task, patch)
+    void changeTask(task, patch, () => updateTask(task.id, patch), 'No se pudo mover la tarea.')
+    toast(startTime ? `Lista a las ${formatTime12(startTime)}.` : 'Tarea puesta en el día.', 'default', {
+      action: {
+        label: 'Deshacer',
+        onAction: () => void changeTask({ ...task, ...patch }, undo, () => updateTask(task.id, undo), 'No se pudo deshacer.'),
+      },
+    })
+  }
+
+  /** Soltar una tarea arrastrada en un día, una hora, "Sin hora" o la bandeja. */
+  function dropTask(id: string, target: string) {
+    const task = tasks.find((t) => t.id === id)
+    const patch = task ? dropPatch(task, target, today, week[0]) : null
+    if (!task || !patch) return
+    if (patch.planDate !== null && patch.planDate < today) {
+      toast('Ese día ya pasó: elige hoy o uno siguiente.')
+      return
+    }
+    const undo = undoPatch(task, patch)
+    void changeTask(task, patch, () => updateTask(task.id, patch), 'No se pudo mover la tarea.')
+    toast(patch.planDate === null ? 'Volvió a "Sin día".' : 'Tarea movida.', 'default', {
+      action: {
+        label: 'Deshacer',
+        onAction: () => void changeTask({ ...task, ...patch }, undo, () => updateTask(task.id, undo), 'No se pudo deshacer.'),
+      },
+    })
+  }
+  const { handleProps: taskDragHandle } = useTaskDrag(dropTask)
+
   function planGap(day: string, gapStartMin: number, gapEndMin: number) {
     const start = Math.ceil(gapStartMin / 5) * 5 // al múltiplo de 5 min siguiente
     // +1 h sin pasarse del hueco ni envolver a la madrugada siguiente.
@@ -857,14 +993,18 @@ export function Calendar() {
     sessions: daySessions(day),
     habits: dayHabitRows(day),
     events: eventsByDate.get(day) ?? [],
+    tasks: tasks.filter((t) => t.planDate === day && t.source === 'user' && t.status !== 'postponed'),
     deadlines: deadlinesByDate.get(day) ?? [],
     goalById,
     onSession: (it: DayAgendaSession) => handleSession(it, day),
     onHabit: (it: DayHabitRowItem) => void toggleHabitRow(it, day),
     onOpenEvent: (e: CalendarEvent) => setEditing({ event: e, date: e.date }),
     onToggleEvent: (e: CalendarEvent) => void toggleEventDone(e),
+    onOpenTask: (t: Task) => setOpenTaskId(t.id),
+    onToggleTask: toggleTask,
+    dragHandle: weekTasksAvailable ? taskDragHandle : undefined,
     onGoal: (g: Goal) => navigate(`/metas/${g.id}`),
-    onPlanAt: day >= today ? (s: number, e: number) => planGap(day, s, e) : undefined,
+    onPlanAt: day >= today ? (s: number, e: number) => openGap(day, s, e) : undefined,
     now: day === today ? now : undefined,
   })
 
@@ -1001,6 +1141,20 @@ export function Calendar() {
       )}
       {ready && view === 'week' && (
         <div className="stack cal-week">
+          {weekTray.length > 0 && week[6] >= today && (
+            <button type="button" className="btn btn--ai btn--sm wk-plan-ai" onClick={() => setPlanningWeek(true)}>
+              <IconSparkle size={16} /> Repartir con IA
+            </button>
+          )}
+          <WeekTray
+            tasks={weekTray}
+            load={weekLoad(weekTray, week[0])}
+            week={week}
+            today={today}
+            onAssign={assignTaskDay}
+            onOpen={(t) => setOpenTaskId(t.id)}
+            dragHandle={taskDragHandle}
+          />
           {week.map((day) => {
             const props = dayProps(day)
             return (
@@ -1014,6 +1168,7 @@ export function Calendar() {
                   habits: props.habits,
                   events: props.events,
                   deadlines: props.deadlines,
+                  tasks: props.tasks,
                 })}
                 defaultOpen={desktop || day === today}
                 selected={day === selected}
@@ -1030,6 +1185,21 @@ export function Calendar() {
           {dayContextBanner}
           <DayAgenda {...dayProps(selected)} />
         </div>
+      )}
+
+      {openTask && (
+        <TaskSheet
+          task={openTask}
+          today={today}
+          weekAvailable={weekTasksAvailable}
+          onSave={(patch) => saveTask(openTask, patch)}
+          onToggleDone={() => {
+            setOpenTaskId(null)
+            toggleTask(openTask)
+          }}
+          onDelete={() => void removeTask(openTask)}
+          onClose={() => setOpenTaskId(null)}
+        />
       )}
 
       {timeSheet && (
@@ -1106,6 +1276,36 @@ export function Calendar() {
           )
         })()}
 
+      {planningWeek && (
+        <WeekPlannerSheet
+          today={today}
+          tasks={weekTray}
+          days={week
+            .filter((d) => d >= today)
+            .map((d) =>
+              weekPlanDay(
+                d,
+                buildDayPlannerContext({
+                  sessions: daySessions(d),
+                  habitRows: reorganizeHabitRows(d),
+                  events: timedEvents(d),
+                  tasks: tasks.filter((t) => t.planDate === d),
+                }).items,
+                d === today ? now.getHours() * 60 + now.getMinutes() : null,
+              ),
+            )}
+          onAssign={async (task, date) => {
+            const updated = await updateTask(task.id, { planDate: date })
+            setTasks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
+          }}
+          onUnassign={async (task) => {
+            const updated = await updateTask(task.id, { planDate: null, weekStart: task.weekStart ?? week[0] })
+            setTasks((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
+          }}
+          onClose={() => setPlanningWeek(false)}
+        />
+      )}
+
       {organizing &&
         ready &&
         (() => {
@@ -1114,6 +1314,7 @@ export function Calendar() {
             sessions: movableSessions(day),
             habitRows: reorganizeHabitRows(day),
             events: timedEvents(day),
+            tasks: tasks.filter((t) => t.planDate === day),
           })
           return (
             <DayPlannerSheet
@@ -1123,6 +1324,7 @@ export function Calendar() {
               baseItems={ctx.items}
               habits={ctx.habits}
               goals={goals.filter((g) => g.status === 'active').map((g) => ({ id: g.id, title: g.title }))}
+              week={weekTasksForAi(sortForWeek(unscheduled(tasks, startOfWeek(day))))}
               executors={dayExecutors(day)}
               onClose={() => {
                 setOrganizing(null)
@@ -1180,6 +1382,30 @@ export function Calendar() {
             setPlanning(day)
           }}
           onClose={() => setAdding(null)}
+          weekTasks={adding >= today ? sortForWeek(unscheduled(tasks, startOfWeek(adding))).slice(0, 5) : []}
+          onPickTask={(t) => {
+            const day = adding
+            setAdding(null)
+            placeTask(t, day, null)
+          }}
+        />
+      )}
+
+      {gapPick && (
+        <GapSheet
+          day={gapPick.day}
+          startMin={gapPick.startMin}
+          endMin={gapPick.endMin}
+          suggestions={gapPick.suggestions}
+          onPick={(t) => {
+            setGapPick(null)
+            placeTask(t, gapPick.day, minutesToTime(Math.ceil(gapPick.startMin / 15) * 15))
+          }}
+          onNew={() => {
+            setGapPick(null)
+            planGap(gapPick.day, gapPick.startMin, gapPick.endMin)
+          }}
+          onClose={() => setGapPick(null)}
         />
       )}
 

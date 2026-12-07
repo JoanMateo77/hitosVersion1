@@ -271,7 +271,7 @@ describe('readDayItem', () => {
   })
 
   it('rejects unknown sources, missing titles and missing durations', () => {
-    expect(readDayItem({ ...session, source: 'task' })).toBeNull()
+    expect(readDayItem({ ...session, source: 'goal' })).toBeNull()
     expect(readDayItem({ ...session, title: ' ' })).toBeNull()
     expect(readDayItem({ ...session, durationMin: 'mucho' })).toBeNull()
     expect(readDayItem('x')).toBeNull()
@@ -392,12 +392,13 @@ describe('honest reply', () => {
     expect(prompt).toMatch(/debe coincidir con los together/)
   })
 
-  it('asks for the day limits and never to judge whether something fits', () => {
+  it('asks for the day limits and only quotes the free time the app computed', () => {
     const prompt = buildDayPrompt(ctx(), [], 'de aquí a las cinco y media')
     expect(prompt).toMatch(/limits/)
     expect(prompt).toMatch(/5:430 pm" = "17:30"/)
     expect(DAY_RESPONSE_SCHEMA.required).toContain('limits')
-    expect(prompt).toMatch(/no opines si alcanza/i)
+    expect(prompt).toMatch(/única cifra de tiempo libre que puedes citar es la de <capacidad>/)
+    expect(prompt).toMatch(/nunca recortes una duración que dio la persona/)
     expect(DAY_RESPONSE_SCHEMA.properties).toHaveProperty('limits')
   })
 

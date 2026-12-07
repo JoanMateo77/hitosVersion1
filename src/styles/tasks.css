@@ -1,0 +1,552 @@
+/* Tareas de la semana: Hoy, captura, hoja de tarea y bandeja de la agenda. */
+/* ---- Tareas: fila tocable y plazo ---------------------------------------- */
+.today-item__text--btn {
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.today-item__sub--urgent,
+.wk-row__due--urgent {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+/* ---- Esta semana ----------------------------------------------------------
+   El tiempo se lee como longitud: cada fila lleva una barra tan larga como lo
+   estimado y el medidor reparte la semana por área. */
+.wk-head__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s4);
+}
+.wk-head__more {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  padding: 10px 0;
+}
+.wk-meter {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 14px 16px;
+}
+.wk-meter__text {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+}
+.wk-meter__text b {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.wk-meter__text small {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.wk-meter__bar {
+  flex: 1;
+  min-width: 48px;
+  height: 10px;
+  display: flex;
+  gap: 2px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.wk-meter__bar i {
+  flex-basis: 0;
+  background: var(--c, var(--text-faint));
+}
+.wk-row,
+.wk-leftovers,
+.wk-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  border-top: 1px solid var(--border-soft);
+}
+.today-list > :first-child {
+  border-top: 0;
+}
+.wk-row {
+  padding-right: 12px;
+}
+.wk-row__open {
+  flex: 1;
+  min-width: 0;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 4px 9px 16px;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.wk-row__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.wk-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.wk-row__title {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.wk-row__due,
+.wk-leftovers__list {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.wk-leftovers__list {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wk-len {
+  flex: none;
+  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wk-len i {
+  display: block;
+  min-width: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c);
+}
+.wk-len--none {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.wk-row__today {
+  position: relative;
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--primary-soft);
+  color: var(--action-text);
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform var(--dur-tap) var(--ease-out);
+}
+/* 44 px de zona táctil sobre una pastilla de 32. */
+.wk-row__today::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+.wk-row__today:active {
+  transform: scale(0.94);
+}
+.wk-leftovers {
+  padding: 8px 12px 8px 16px;
+  min-height: 58px;
+}
+.wk-empty__btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 16px;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.wk-empty__plus {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-soft);
+  color: var(--action-text);
+}
+
+/* ---- Captura de tarea ---------------------------------------------------- */
+.capture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.capture__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.capture__title {
+  font-size: var(--fs-lg);
+}
+.capture__input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.capture__input::placeholder {
+  color: var(--text-faint);
+}
+.capture__input:focus-visible {
+  outline: none;
+  border-bottom-color: var(--action);
+}
+.capture__tokens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.capture__token {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--action-text);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  animation: token-in var(--dur-state) var(--ease-out);
+}
+@keyframes token-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .capture__token {
+    animation: none;
+  }
+}
+.capture__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.capture__foot .seg {
+  margin-right: auto;
+}
+.capture__send {
+  flex: none;
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--action);
+  color: #fff;
+  box-shadow: 0 3px 0 var(--action-lip);
+  transition: transform var(--dur-tap) var(--ease-out), opacity var(--dur-tap) var(--ease-out);
+}
+.capture__send:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--action-lip);
+}
+.capture__send:disabled {
+  background: var(--surface-2);
+  color: var(--text-faint);
+  box-shadow: none;
+}
+.capture__read {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ---- Hoja de tarea ------------------------------------------------------- */
+.tsheet__group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.tsheet__group > legend {
+  padding: 0;
+  margin-bottom: var(--s2);
+}
+.tsheet__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.tsheet__chip {
+  min-height: 40px;
+  min-width: 40px;
+  justify-content: center;
+}
+.tsheet__chip:disabled {
+  opacity: 0.4;
+}
+.tsheet__date {
+  position: relative;
+}
+/* El selector nativo de fecha cubre la ficha: se abre con el toque del sistema. */
+.tsheet__date input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+}
+.tsheet__time {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.tsheet__time .input {
+  max-width: 160px;
+}
+.tsheet__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+/* ---- Agenda: bandeja "Sin día" de la semana ------------------------------ */
+.wk-tray {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.wk-tray__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 0 4px;
+}
+.wk-tray__load {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wk-tray__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border-radius: 22px;
+  overflow: hidden;
+}
+.wk-tray__item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+.wk-tray__item + .wk-tray__item {
+  border-top: 1px solid var(--border-soft);
+}
+.wk-tray__open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.wk-tray__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.wk-tray__day {
+  min-height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  transition: transform var(--dur-tap) var(--ease-out), background var(--dur-tap) var(--ease-out);
+}
+.wk-tray__day:active:not(:disabled) {
+  transform: scale(0.94);
+  background: var(--primary-soft);
+}
+.wk-tray__day:disabled {
+  color: var(--text-faint);
+  background: transparent;
+}
+.wk-tray__day--today {
+  background: var(--primary-soft);
+  color: var(--action-text);
+}
+/* Después del plazo se puede, pero se ve distinto. */
+.wk-tray__day--late:not(:disabled) {
+  color: var(--danger-text);
+}
+@media (min-width: 768px) {
+  .wk-tray__item {
+    flex-direction: row;
+    align-items: center;
+  }
+  .wk-tray__open {
+    flex: 1;
+    min-width: 0;
+  }
+  .wk-tray__days {
+    flex: none;
+    width: 320px;
+  }
+}
+.wk-tray__more {
+  align-self: flex-start;
+  padding: 8px 4px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+/* ---- Arrastrar y soltar --------------------------------------------------- */
+/* El asa es la única zona que arrastra: el resto de la fila sigue desplazando la página. */
+.drag-handle {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  align-self: stretch;
+  color: var(--text-faint);
+  touch-action: none;
+  cursor: grab;
+}
+.drag-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 -10px;
+}
+[data-dragging] {
+  position: relative;
+  z-index: 30;
+  background: var(--bg-elev);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  cursor: grabbing;
+}
+[data-dragging] .drag-handle {
+  cursor: grabbing;
+}
+[data-drop] {
+  transition: box-shadow var(--dur-tap) var(--ease-out), background-color var(--dur-tap) var(--ease-out);
+}
+.drop--over {
+  box-shadow: inset 0 0 0 2px var(--action);
+  background-color: var(--primary-soft);
+}
+/* En las listas de Hoy el asa vive en el margen izquierdo: no corre el contenido de la fila. */
+.today-item[data-drag-row],
+.wk-row {
+  position: relative;
+}
+.today-item > .drag-handle,
+.wk-row > .drag-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+}
+.today-item > .drag-handle::after,
+.wk-row > .drag-handle::after {
+  inset: 0 -14px 0 0;
+}
+.today-capacity {
+  margin: 0 4px var(--s2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* ---- Sugerencias de la semana al agregar un espacio ----------------------- */
+.wk-sugg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.wk-sugg .wk-tray__list {
+  background: var(--surface);
+}
+.wk-sugg li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.wk-sugg__btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.wk-len--plain {
+  width: auto;
+  color: var(--text-muted);
+}
+.wk-tray__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+@media (min-width: 768px) {
+  .wk-tray__top {
+    flex: 1;
+  }
+}
+.ag-row > .drag-handle {
+  margin-left: -4px;
+}

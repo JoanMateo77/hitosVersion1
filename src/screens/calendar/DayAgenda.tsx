@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import type { CalendarEvent, Goal } from '@/lib/types'
+import type { CalendarEvent, Goal, Task } from '@/lib/types'
 import {
   PERIOD_LABELS,
   PERIOD_ORDER,
@@ -15,7 +15,8 @@ import {
   type DayBlock,
   type DayPeriod,
 } from '@/domain/agenda'
-import { minutesToTime } from '@/domain/commitment'
+import { minutesToTime, timeToMinutes } from '@/domain/commitment'
+import { dropTarget } from '@/domain/taskDrop'
 import { formatTime12, todayISO } from '@/lib/date'
 import { IconFlag } from '@/components/icons'
 import { goalAccent } from '@/lib/goalAccent'
@@ -24,11 +25,16 @@ import { AgendaRow, type AgendaRowHandlers } from '@/screens/calendar/AgendaRow'
 import { AgendaBlock } from '@/screens/calendar/AgendaBlock'
 import type { AgendaRowItem, DayAgendaSession, DayHabitRowItem } from '@/screens/calendar/agendaItems'
 
+/** Una tarea con hora y sin duración ocupa media hora en la cronología. */
+const TASK_BLOCK_MIN = 30
+
 export interface DayAgendaProps extends AgendaRowHandlers {
   day: string
   sessions: DayAgendaSession[]
   habits: DayHabitRowItem[]
   events: CalendarEvent[]
+  /** Tareas propias del día (con hora entran a su bloque; sin hora, a "Sin hora"). */
+  tasks: Task[]
   deadlines: Goal[]
   goalById: Map<string, Goal>
   onGoal: (g: Goal) => void
@@ -49,6 +55,7 @@ export function DayAgenda({
   sessions,
   habits,
   events,
+  tasks,
   deadlines,
   goalById,
   onGoal,
@@ -91,6 +98,13 @@ export function DayAgenda({
           goal: e.goalId ? (goalById.get(e.goalId) ?? null) : null,
         }
       }),
+    ...tasks.map((t) => ({
+      kind: 'task' as const,
+      key: `task-${t.id}`,
+      start: t.startTime,
+      end: t.startTime ? minutesToTime(Math.min(timeToMinutes(t.startTime) + (t.durationMin ?? TASK_BLOCK_MIN), 24 * 60 - 1)) : null,
+      task: t,
+    })),
   ]
   const rowByKey = new Map(rows.map((r) => [r.key, r] as const))
   const timed = rows.filter((r) => r.start !== null)
@@ -120,6 +134,7 @@ export function DayAgenda({
       <button
         key={`gap-${block.key}`}
         type="button"
+        data-drop={dropTarget(day, 'at', minutesToTime(gapInfo.start))}
         className="ag-gap"
         onClick={() => onPlanAt?.(gapInfo.start, block.startMin)}
         aria-label={`Planear algo entre ${formatTime12(minutesToTime(gapInfo.start))} y ${formatTime12(block.start)}`}
@@ -129,7 +144,7 @@ export function DayAgenda({
     ) : null
     const body =
       items.length === 1 ? (
-        <AgendaRow key={block.key} item={items[0]} past={past} {...handlers} />
+        <AgendaRow key={block.key} item={items[0]} past={past} drop={dropTarget(day, 'at', block.start)} {...handlers} />
       ) : (
         <AgendaBlock
           key={`${day}-${block.key}`}
@@ -139,6 +154,7 @@ export function DayAgenda({
           defaultOpen={block.key === openKey}
           past={past}
           onAdd={planable ? () => onPlanAt?.(block.startMin, block.endMin) : undefined}
+          drop={dropTarget(day, 'at', block.start)}
           {...handlers}
         />
       )
@@ -153,7 +169,7 @@ export function DayAgenda({
   )
 
   return (
-    <div className="ag">
+    <div className="ag" data-drop={dropTarget(day, 'day')}>
       {(deadlines.length > 0 || allDayEvents.length > 0) && (
         <div className="ag-allday">
           {deadlines.map((g) => (
@@ -209,9 +225,11 @@ export function DayAgenda({
 
       {untimed.length > 0 && (
         <>
-          <p className="ag__kicker">Sin hora</p>
+          <p className="ag__kicker" data-drop={dropTarget(day, 'untimed')}>
+            Sin hora
+          </p>
           {untimed.map((r) => (
-            <AgendaRow key={r.key} item={r} {...handlers} />
+            <AgendaRow key={r.key} item={r} drop={dropTarget(day, 'untimed')} {...handlers} />
           ))}
         </>
       )}

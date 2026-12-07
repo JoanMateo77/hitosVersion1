@@ -406,7 +406,7 @@ describe('planToOps', () => {
     const bank = item({ ref: 'new:2', untimed: true, title: 'Pagar la luz', area: 'finanzas' })
     expect(ops([gym, bank])).toEqual([
       { kind: 'createEvent', ref: gym.ref, title: 'Gimnasio', start: '07:00', end: '08:00', area: 'salud' },
-      { kind: 'createTask', ref: bank.ref, title: 'Pagar la luz', area: 'finanzas' },
+      { kind: 'createTask', ref: bank.ref, title: 'Pagar la luz', area: 'finanzas', durationMin: 30, due: null, scope: 'day' },
     ])
   })
 
@@ -417,7 +417,14 @@ describe('planToOps', () => {
 
   it('creates a task for an untimed item', () => {
     const bank = item({ untimed: true, title: 'Llamar al banco' })
-    expect(ops([bank])).toEqual([{ kind: 'createTask', ref: bank.ref, title: 'Llamar al banco', area: null }])
+    expect(ops([bank])).toEqual([
+      { kind: 'createTask', ref: bank.ref, title: 'Llamar al banco', area: null, durationMin: 30, due: null, scope: 'day' },
+    ])
+  })
+
+  it('a new timed item with a deadline becomes a task with that time, not an event', () => {
+    const report = item({ title: 'Enviar informe', start: '15:00', fixed: true, due: '2026-12-04' })
+    expect(ops([report])[0]).toMatchObject({ kind: 'createTask', start: '15:00', due: '2026-12-04', scope: 'day' })
   })
 
   it('moves an event keeping its duration and records previous times', () => {

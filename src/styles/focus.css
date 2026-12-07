@@ -1,0 +1,205 @@
+/* Enfoque opcional de tareas: pantalla de ciclos y tiempos del perfil. */
+.focus-top {
+  margin-bottom: var(--s4);
+  min-height: 34px;
+  align-items: center;
+}
+.focus-body {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+/* La tarea no tiene glifo de área: la píldora sola, con su propio aire. */
+.focus-head__title {
+  padding: 6px 16px;
+}
+.focus-cycles,
+.focus-notice {
+  margin: 0;
+  max-width: 360px;
+}
+.focus-actions {
+  width: 100%;
+}
+.focus-actions > .btn {
+  flex: 1;
+}
+.focus-conflict,
+.focus-times {
+  width: 100%;
+  text-align: left;
+}
+.focus-done {
+  width: 100%;
+  align-items: center;
+}
+.focus-done__title,
+.focus-empty__title {
+  font-size: var(--fs-lg);
+  margin: 0;
+}
+.focus-empty {
+  flex: 1;
+  justify-content: center;
+  max-width: 420px;
+  margin-inline: auto;
+}
+.focus-times__other {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.focus-times__other .input {
+  width: 88px;
+  min-height: 40px;
+}
+.tsheet__spent {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+/* Con "Enfocarme" son tres acciones: en 360 px pasan a dos filas. */
+.tsheet__actions {
+  flex-wrap: wrap;
+}
+
+/* ---- Progreso: tiempo en tareas ------------------------------------------
+   Estimado en gris de texto tenue y real en el azul de acción: dos series,
+   un solo eje, con leyenda; los valores van en texto, nunca en el color. */
+.tt-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--s2);
+}
+.tt-tile {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.tt-tile strong {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.tt-tile span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.tt-trend {
+  margin: 0;
+}
+.tt-sub {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.tt-chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.tt-legend {
+  display: flex;
+  gap: var(--s4);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.tt-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tt-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.tt-swatch--est,
+.tt-bar--est {
+  background: var(--text-faint);
+}
+.tt-swatch--real,
+.tt-bar--real {
+  background: var(--action);
+}
+.tt-weeks {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tt-weeks__col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.tt-weeks__plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 80px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.tt-bar {
+  flex: 1;
+  max-width: 12px;
+  border-radius: 4px 4px 0 0;
+}
+.tt-weeks__lbl {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.tt-weeks__col--now .tt-weeks__lbl {
+  color: var(--text);
+  font-weight: 800;
+}
+.tt-areas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tt-area {
+  display: grid;
+  grid-template-columns: minmax(84px, 9rem) 1fr auto;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.tt-area__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tt-area__track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.tt-area__bar {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 4px;
+  background: var(--c);
+}
+.tt-area__val {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

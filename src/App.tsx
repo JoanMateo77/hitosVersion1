@@ -25,6 +25,7 @@ const GoalSuggestions = lazy(() =>
 )
 const Review = lazy(() => import('@/screens/Review').then((m) => ({ default: m.Review })))
 const SessionRun = lazy(() => import('@/screens/SessionRun').then((m) => ({ default: m.SessionRun })))
+const TaskFocus = lazy(() => import('@/screens/TaskFocus').then((m) => ({ default: m.TaskFocus })))
 const Today = lazy(() => import('@/screens/Today').then((m) => ({ default: m.Today })))
 const Goals = lazy(() => import('@/screens/Goals').then((m) => ({ default: m.Goals })))
 const GoalDetail = lazy(() => import('@/screens/GoalDetail').then((m) => ({ default: m.GoalDetail })))
@@ -154,6 +155,7 @@ function ProfiledApp({
               <Route path="/meta/creada/:goalId" element={<GoalCreated />} />
               <Route path="/ideas" element={<GoalSuggestions />} />
               <Route path="/sesion/:sessionId" element={<SessionRun />} />
+              <Route path="/tarea/:taskId/enfoque" element={<TaskFocus />} />
               {/* Revisión: flujo de foco a pantalla completa (como la sesión), con
                   su propia salida. Fuera del AppShell para no mostrar una barra de
                   navegación sin ninguna pestaña marcada. */}

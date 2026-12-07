@@ -179,7 +179,6 @@ ul {
   }
   /* El feedback significativo sobrevive como cambio de color/estado, sin desplazamiento. */
   .check,
-  .task--done,
   .progress__bar,
   .ring__bar,
   .session-plan__check {

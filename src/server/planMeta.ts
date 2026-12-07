@@ -7,11 +7,14 @@
  * "refine" (pulir un plan con un pedido en lenguaje natural) · "chat" (un turno
  * de conversación con propuesta de cambios) · "criteria" (cómo saber que se logró) ·
  * "type" (qué tipo de meta es, según el título) · "day" (organizar la agenda
- * de un día a partir de texto libre; no necesita una meta).
+ * de un día a partir de texto libre; no necesita una meta) · "week" (repartir
+ * entre los días que quedan las tareas de la semana sin día).
  */
 import { parseGoalPlan, type GoalPlanInput, type QuestionAnswer } from '../domain/goalPlan.js'
 import { readHistory, readStages, type ChatContext, type ChatTurn } from '../domain/coachChat.js'
-import { DAY_MAX_ITEMS, DAY_MESSAGE_MAX, MAX_ID, readDayItem, type DayAiContext } from '../domain/dayPlanAi.js'
+import { DAY_MAX_ITEMS, DAY_MAX_WEEK_TASKS, DAY_MESSAGE_MAX, MAX_ID, readDate, readDayItem, type DayAiContext, type WeekTaskContext } from '../domain/dayPlanAi.js'
+import { DAY_AREAS, type DayArea } from '../domain/dayPlan.js'
+import { WEEK_MAX_DAYS, WEEK_MAX_TASKS, WEEK_MESSAGE_MAX, type WeekPlanContext, type WeekPlanDay } from '../domain/weekPlan.js'
 import { DAY_DEFAULTS, type DayItem } from '../domain/dayPlan.js'
 import type { GoalPlanner } from './goalPlanner.js'
 import type { MemoryTake, QuotaRefund } from './quotaStore.js'
@@ -22,7 +25,7 @@ import type { MemoryTake, QuotaRefund } from './quotaStore.js'
  */
 export const DAILY_LIMIT = 100
 
-const ACTIONS = new Set(['questions', 'plan', 'refine', 'chat', 'criteria', 'type', 'day'])
+const ACTIONS = new Set(['questions', 'plan', 'refine', 'chat', 'criteria', 'type', 'day', 'week'])
 
 export interface PlanMetaDeps {
   /** Devuelve el id del usuario dueño del token, o null si no es válido. */
@@ -92,6 +95,27 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 /** Lo que ya hay en el día más el borrador: existentes y nuevos, con margen. */
 const DAY_MAX_CONTEXT_ITEMS = 60
 
+const isObj = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v)
+
+/** Tareas de la semana que manda el cliente, recortadas y con forma válida. */
+export function readWeekTasks(v: unknown, max = DAY_MAX_WEEK_TASKS): WeekTaskContext[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .filter(isObj)
+    .filter((t) => typeof t.id === 'string' && t.id.trim() && typeof t.title === 'string' && t.title.trim())
+    .slice(0, max)
+    .map((t) => ({
+      id: (t.id as string).slice(0, MAX_ID),
+      title: (t.title as string).replace(/\s+/g, ' ').trim().slice(0, 120),
+      durationMin:
+        typeof t.durationMin === 'number' && Number.isFinite(t.durationMin) && t.durationMin >= 5 && t.durationMin <= 600
+          ? Math.round(t.durationMin)
+          : null,
+      area: DAY_AREAS.includes(t.area as DayArea) ? (t.area as DayArea) : null,
+      due: readDate(t.due),
+    }))
+}
+
 /** Pedido de la acción "day", ya validado. */
 interface DayRequest {
   action: 'day'
@@ -122,10 +146,49 @@ function readDayRequest(b: Record<string, unknown>): DayRequest | null {
   const items = read.map((i) => ({ ...i, goalId: i.goalId && goalIds.has(i.goalId) ? i.goalId : null }))
   return {
     action: 'day',
-    ctx: { date, now, today: b.today === true, dayStart: time(b.dayStart, DAY_DEFAULTS.dayStart), dayEnd: time(b.dayEnd, DAY_DEFAULTS.dayEnd), items, goals },
+    ctx: {
+      date,
+      now,
+      today: b.today === true,
+      dayStart: time(b.dayStart, DAY_DEFAULTS.dayStart),
+      dayEnd: time(b.dayEnd, DAY_DEFAULTS.dayEnd),
+      items,
+      goals,
+      week: readWeekTasks(b.week),
+    },
     history: readHistory(b.history, DAY_MESSAGE_MAX),
     message,
   }
+}
+
+interface WeekRequest {
+  action: 'week'
+  ctx: WeekPlanContext
+}
+
+/** null si el pedido de reparto no es válido: sin tareas o sin días no hay nada que proponer. */
+export function readWeekRequest(b: Record<string, unknown>): WeekRequest | null {
+  const today = readDate(b.today)
+  const message = str(b.message)?.trim() ?? ''
+  if (!today || message.length > WEEK_MESSAGE_MAX) return null
+  const seen = new Set<string>()
+  const days: WeekPlanDay[] = (Array.isArray(b.days) ? b.days : [])
+    .filter(isObj)
+    .map((d) => ({ date: readDate(d.date), freeMin: d.freeMin, placed: d.placed }))
+    .filter((d): d is { date: string; freeMin: unknown; placed: unknown } => d.date !== null && d.date >= today && !seen.has(d.date) && Boolean(seen.add(d.date)))
+    .slice(0, WEEK_MAX_DAYS)
+    .map((d) => ({
+      date: d.date,
+      freeMin: typeof d.freeMin === 'number' && Number.isFinite(d.freeMin) ? Math.min(1440, Math.max(0, Math.round(d.freeMin))) : 0,
+      placed: (Array.isArray(d.placed) ? d.placed : [])
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.replace(/\s+/g, ' ').trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 20),
+    }))
+  const tasks = readWeekTasks(b.tasks, WEEK_MAX_TASKS)
+  if (days.length === 0 || tasks.length === 0) return null
+  return { action: 'week', ctx: { today, days, tasks, message } }
 }
 
 /** Pedido ya validado: la acción y los datos que necesita. */
@@ -182,6 +245,12 @@ async function runAction(req: CoachRequest, planner: GoalPlanner, signals: () =>
   return { plan, signals: lines }
 }
 
+function readRequest(body: Record<string, unknown>): DayRequest | WeekRequest | CoachRequest | null {
+  if (body.action === 'day') return readDayRequest(body)
+  if (body.action === 'week') return readWeekRequest(body)
+  return readCoachRequest(body)
+}
+
 export async function handlePlanMeta(request: Request, deps: PlanMetaDeps): Promise<Response> {
   if (request.method !== 'POST') return json(405, { error: { code: 'method_not_allowed' } })
   const planner = deps.planner
@@ -192,13 +261,14 @@ export async function handlePlanMeta(request: Request, deps: PlanMetaDeps): Prom
   if (!userId) return json(401, { error: { code: 'unauthenticated' } })
 
   const body = await readBody(request)
-  const req = body && (body.action === 'day' ? readDayRequest(body) : readCoachRequest(body))
+  const req = body && readRequest(body)
   if (!req) return json(400, { error: { code: 'invalid_body' } })
 
   const refundQuota = await deps.takeQuota(userId, token)
   if (!refundQuota) return json(429, { error: { code: 'daily_limit' } })
 
   try {
+    if (req.action === 'week') return json(200, await planner.week((req as WeekRequest).ctx))
     if (req.action === 'day') {
       // La agenda no usa la memoria de comportamiento de metas.
       const r = req as DayRequest

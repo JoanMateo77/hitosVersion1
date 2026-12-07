@@ -14,7 +14,7 @@ import {
   type DayOption,
   type DayQuestion,
 } from '@/domain/dayPlan'
-import { DAY_MAX_QUESTIONS, applyLimits, type DayAiReply } from '@/domain/dayPlanAi'
+import { DAY_MAX_QUESTIONS, applyLimits, type DayAiReply, type WeekTaskContext } from '@/domain/dayPlanAi'
 import { autoDecision } from '@/domain/dayAuto'
 import { failedOpTitle, runOps, undoOps, type DayOpExecutors, type DoneOp } from '@/domain/dayOps'
 import { requestDayPlan } from '@/services/goalPlan'
@@ -32,6 +32,8 @@ interface UseDayPlannerOptions {
   baseItems: DayItem[]
   habits: DayContextHabit[]
   goals: Array<{ id: string; title: string }>
+  /** Tareas de la semana sin día que la IA puede traer. */
+  week?: WeekTaskContext[]
   executors: DayOpExecutors
 }
 
@@ -60,7 +62,7 @@ const minutesNow = () => {
  * Specs: docs/superpowers/specs/2026-11-07-ia-organizar-dia-design.md §5 y
  * 2026-11-08-organizar-dia-claridad-y-auto-design.md
  */
-export function useDayPlanner({ date, nowMin, baseItems, habits, goals, executors }: UseDayPlannerOptions) {
+export function useDayPlanner({ date, nowMin, baseItems, habits, goals, week, executors }: UseDayPlannerOptions) {
   const [messages, setMessages] = useState<DayMessage[]>([])
   const [items, setItems] = useState<DayItem[]>(baseItems)
   const [aiQuestions, setAiQuestions] = useState<DayAiReply['questions']>([])
@@ -124,6 +126,7 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, executor
             ...limitsRef.current,
             items: itemsRef.current,
             goals,
+            week,
           },
           history,
           clean,
@@ -141,7 +144,7 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, executor
         setPending(false)
       }
     },
-    [date, nowMin, goals, pending, saving, done],
+    [date, nowMin, goals, week, pending, saving, done],
   )
 
   const choose = useCallback(

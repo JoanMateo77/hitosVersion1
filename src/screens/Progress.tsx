@@ -31,6 +31,10 @@ import { LoadingScreen } from '@/components/LoadingScreen'
 import { SkeletonList } from '@/components/Skeleton'
 import { IconCheck, IconFlame, IconMinus, IconProgress } from '@/components/icons'
 import { NicheGlyph } from '@/components/NicheGlyph'
+import type { Task } from '@/lib/types'
+import { listTasksForStats } from '@/services/taskFocus'
+import { estimateStats, STATS_WEEKS } from '@/domain/estimateStats'
+import { TaskTimeStats } from '@/screens/tasks/TaskTimeStats'
 
 const HISTORY_DAYS = 120
 /** Etiqueta corta de semana en el gráfico de 8 semanas: "19 oct". */
@@ -63,7 +67,7 @@ export function Progress() {
   const { data, loading, error } = useCachedData(
     `progress:${userId}`,
     async () => {
-      const [goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks] =
+      const [goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, tasks] =
         await Promise.all([
           listGoals(userId),
           listScheduleForUser(userId),
@@ -75,8 +79,9 @@ export function Progress() {
           listHabitChecksInRange(userId, addDays(today, -(HISTORY_DAYS - 1)), today).catch(
             () => [] as HabitCheck[],
           ),
+          listTasksForStats(userId, `${addDays(weekStart, -7 * (STATS_WEEKS - 1))}T00:00:00`).catch(() => [] as Task[]),
         ])
-      return { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks }
+      return { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, tasks }
     },
     [userId],
   )
@@ -93,7 +98,9 @@ export function Progress() {
   }
   if (error || !data) return <LoadingScreen error={error ?? 'No se pudo cargar tu progreso.'} />
 
-  const { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks } = data
+  const { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, tasks } = data
+  const taskTime = estimateStats(tasks, today)
+  const showTaskTime = taskTime.thisWeek.total > 0 || taskTime.weeks.some((w) => w.count > 0) || taskTime.byArea.length > 0
   const goalById = new Map(goals.map((g) => [g.id, g]))
   const activeGoals = goals.filter((g) => g.status === 'active')
   const doneish = (s: Session) => s.status === 'done' || s.status === 'partial'
@@ -337,6 +344,8 @@ export function Progress() {
           </Disclosure>
         </section>
       )}
+
+      {showTaskTime && <TaskTimeStats stats={taskTime} />}
 
       {/* ----- Tu camino ----- (en escritorio, columna izquierda bajo la semana) */}
       <section className="prog-path-sec" aria-labelledby="prog-path-title">

@@ -1,5 +1,7 @@
-import type { CalendarEvent } from '@/lib/types'
-import { formatTime12, formatTimeShort, meridiem } from '@/lib/date'
+import type { CalendarEvent, Task } from '@/lib/types'
+import { formatDuration, formatTime12, formatTimeShort, meridiem, todayISO } from '@/lib/date'
+import { dueLabel } from '@/domain/weekTasks'
+import { DragHandle, type DragHandleProps } from '@/screens/tasks/DragHandle'
 import { tapHaptic } from '@/lib/haptics'
 import { IconArrowReturn, IconCheck, IconChevronRight, IconPlay } from '@/components/icons'
 import { EventCheck } from '@/screens/calendar/EventCheck'
@@ -19,6 +21,10 @@ export interface AgendaRowHandlers {
   onHabit: (it: DayHabitRowItem) => void
   onOpenEvent: (e: CalendarEvent) => void
   onToggleEvent: (e: CalendarEvent) => void
+  onOpenTask: (t: Task) => void
+  onToggleTask: (t: Task) => void
+  /** Asa para arrastrar tareas; sin ella las filas de tarea no se arrastran. */
+  dragHandle?: (taskId: string) => DragHandleProps
 }
 
 /** "8:30" + sufijo "pm" en pequeño: la hora manda, el am/pm desambigua. */
@@ -48,6 +54,7 @@ export function TimeColumn({ start, end }: Readonly<{ start: string | null; end:
 type SessionRowItem = Extract<AgendaRowItem, { kind: 'session' }>
 type HabitRowItem = Extract<AgendaRowItem, { kind: 'habit' }>
 type EventRowItem = Extract<AgendaRowItem, { kind: 'event' }>
+type TaskRowItem = Extract<AgendaRowItem, { kind: 'task' }>
 
 /** Subtítulo de una sesión: estado (si ya no está pendiente), objetivo y avance del plan. */
 function sessionSubtitle(item: SessionRowItem): string {
@@ -63,12 +70,14 @@ function SessionRow({
   item,
   pastCls,
   onSession,
-}: Readonly<{ item: SessionRowItem; pastCls: string; onSession: AgendaRowHandlers['onSession'] }>) {
+  drop,
+}: Readonly<{ item: SessionRowItem; pastCls: string; onSession: AgendaRowHandlers['onSession']; drop?: string }>) {
   const it = item.session
   const closed = CLOSED_STATES.includes(it.state)
   return (
     <button
       type="button"
+      data-drop={drop}
       className={`ag-row ag-row--session${closed ? ' ag-row--done' : ''}${pastCls}`}
       style={rowAccent(item)}
       onClick={() => onSession(it)}
@@ -112,12 +121,14 @@ function HabitRow({
   item,
   pastCls,
   onHabit,
-}: Readonly<{ item: HabitRowItem; pastCls: string; onHabit: AgendaRowHandlers['onHabit'] }>) {
+  drop,
+}: Readonly<{ item: HabitRowItem; pastCls: string; onHabit: AgendaRowHandlers['onHabit']; drop?: string }>) {
   const h = item.habit
   const sub = habitSubtitle(h)
   return (
     <button
       type="button"
+      data-drop={drop}
       className={`ag-row${h.complete ? ' ag-row--done' : ''}${pastCls}`}
       style={rowAccent(item)}
       onClick={() => {
@@ -147,11 +158,12 @@ function EventRow({
   pastCls,
   onOpenEvent,
   onToggleEvent,
-}: Readonly<{ item: EventRowItem; pastCls: string } & Pick<AgendaRowHandlers, 'onOpenEvent' | 'onToggleEvent'>>) {
+  drop,
+}: Readonly<{ item: EventRowItem; pastCls: string; drop?: string } & Pick<AgendaRowHandlers, 'onOpenEvent' | 'onToggleEvent'>>) {
   const e = item.event
   const note = e.notes ? e.notes.trim().split('\n')[0] : null
   return (
-    <div className={`ag-row${e.doneAt ? ' ag-row--done' : ''}${pastCls}`} style={rowAccent(item)}>
+    <div data-drop={drop} className={`ag-row${e.doneAt ? ' ag-row--done' : ''}${pastCls}`} style={rowAccent(item)}>
       <button type="button" className="ag-row__open" onClick={() => onOpenEvent(e)}>
         <TimeColumn start={item.start} end={item.end} />
         <span className="ag-row__main">
@@ -176,6 +188,46 @@ function EventRow({
   )
 }
 
+/** Tarea: el cuerpo abre su hoja (día, hora, tiempo, plazo) y el círculo la tacha. */
+function TaskRow({
+  item,
+  pastCls,
+  onOpenTask,
+  onToggleTask,
+  drop,
+  dragHandle,
+}: Readonly<{ item: TaskRowItem; pastCls: string; drop?: string } & Pick<AgendaRowHandlers, 'onOpenTask' | 'onToggleTask' | 'dragHandle'>>) {
+  const t = item.task
+  const done = t.status === 'done'
+  const sub = [t.durationMin ? formatDuration(t.durationMin) : null, dueLabel(t, todayISO())].filter(Boolean).join(' · ')
+  return (
+    <div data-drop={drop} data-drag-row className={`ag-row${done ? ' ag-row--done' : ''}${pastCls}`} style={rowAccent(item)}>
+      {dragHandle && !done && <DragHandle {...dragHandle(t.id)} />}
+      <button type="button" className="ag-row__open" onClick={() => onOpenTask(t)}>
+        <TimeColumn start={item.start} end={item.start ? item.end : null} />
+        <span className="ag-row__main">
+          <span className="ag-row__title">{t.title}</span>
+          <span className="ag-row__sub">{sub ? `Tarea · ${sub}` : 'Tarea'}</span>
+        </span>
+      </button>
+      <span className="ag-row__aside">
+        <button
+          type="button"
+          className={`check check--sm${done ? ' check--done' : ''}`}
+          aria-pressed={done}
+          aria-label={done ? `Desmarcar "${t.title}"` : `Marcar "${t.title}" como hecha`}
+          onClick={() => {
+            if (!done) tapHaptic()
+            onToggleTask(t)
+          }}
+        >
+          <IconCheck size={12} />
+        </button>
+      </span>
+    </div>
+  )
+}
+
 /**
  * Una fila de la cronología: hora · cuerpo (título + subtítulo opcional) ·
  * acción. Sesión = botón que abre su hoja (▶ si es de hoy y está abierta);
@@ -189,9 +241,25 @@ export function AgendaRow({
   onHabit,
   onOpenEvent,
   onToggleEvent,
-}: Readonly<{ item: AgendaRowItem; past?: boolean } & AgendaRowHandlers>) {
+  onOpenTask,
+  onToggleTask,
+  dragHandle,
+  drop,
+}: Readonly<{ item: AgendaRowItem; past?: boolean; drop?: string } & AgendaRowHandlers>) {
   const pastCls = past ? ' ag-row--past' : ''
-  if (item.kind === 'session') return <SessionRow item={item} pastCls={pastCls} onSession={onSession} />
-  if (item.kind === 'habit') return <HabitRow item={item} pastCls={pastCls} onHabit={onHabit} />
-  return <EventRow item={item} pastCls={pastCls} onOpenEvent={onOpenEvent} onToggleEvent={onToggleEvent} />
+  if (item.kind === 'session') return <SessionRow item={item} pastCls={pastCls} onSession={onSession} drop={drop} />
+  if (item.kind === 'habit') return <HabitRow item={item} pastCls={pastCls} onHabit={onHabit} drop={drop} />
+  if (item.kind === 'task') {
+    return (
+      <TaskRow
+        item={item}
+        pastCls={pastCls}
+        onOpenTask={onOpenTask}
+        onToggleTask={onToggleTask}
+        dragHandle={dragHandle}
+        drop={drop}
+      />
+    )
+  }
+  return <EventRow item={item} pastCls={pastCls} onOpenEvent={onOpenEvent} onToggleEvent={onToggleEvent} drop={drop} />
 }

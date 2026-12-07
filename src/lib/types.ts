@@ -56,6 +56,9 @@ export interface Profile {
   avatarUrl: string | null
   /** Hora "HH:MM" del resumen diario por push; null = desactivado. */
   dailyDigestTime: string | null
+  /** Ciclo de enfoque de tareas (pomodoro opcional); 25/5 si falta la migración 0023. */
+  focusMinutes: number
+  breakMinutes: number
   createdAt: string
 }
 
@@ -94,8 +97,20 @@ export interface Task {
   /** Meta de la que deriva, o null si es una tarea propia del usuario. */
   goalId: string | null
   title: string
-  /** Día al que pertenece el ítem (yyyy-mm-dd). */
-  planDate: string
+  /** Día al que pertenece el ítem (yyyy-mm-dd); null = de la semana, sin día. */
+  planDate: string | null
+  /** Lunes de la semana para la que se anotó; solo cuenta mientras no tiene día. */
+  weekStart: string | null
+  /** Hora de inicio (HH:MM); exige planDate. */
+  startTime: string | null
+  /** Tiempo estimado en minutos. */
+  durationMin: number | null
+  /** Plazo (yyyy-mm-dd): último día para tenerla hecha. */
+  dueDate: string | null
+  /** Segundos reales acumulados con el cronómetro de enfoque. */
+  spentSeconds: number
+  /** Inicio del intervalo de enfoque en curso; null = detenido. */
+  focusStartedAt: string | null
   source: TaskSource
   status: TaskStatus
   createdAt: string

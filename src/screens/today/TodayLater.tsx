@@ -1,7 +1,9 @@
-import type { ReactNode, RefObject, SubmitEvent } from 'react'
+import type { ReactNode } from 'react'
 import type { Goal, Habit, Session, Task } from '@/lib/types'
 import type { LaterItem } from '@/domain/today'
 import { goalAccent } from '@/lib/goalAccent'
+import { addDays } from '@/lib/date'
+import { DragHandle, type DragHandleProps } from '@/screens/tasks/DragHandle'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { Disclosure } from '@/components/Disclosure'
 import { Hint } from '@/components/Hint'
@@ -93,6 +95,10 @@ export interface LaterLookup {
   onResume: (session: Session) => void
   onReopen: (session: Session) => void
   onOpen: (session: Session) => void
+  /** Abre la hoja de una tarea para editar su día, hora, tiempo o plazo. */
+  onOpenTask: (taskId: string) => void
+  /** Asa para arrastrar una tarea a "Esta semana"; sin ella la fila no se arrastra. */
+  dragHandle?: (taskId: string) => DragHandleProps
 }
 
 function LaterRow({ item, lookup }: Readonly<{ item: LaterItem; lookup: LaterLookup }>) {
@@ -100,12 +106,20 @@ function LaterRow({ item, lookup }: Readonly<{ item: LaterItem; lookup: LaterLoo
   const habit = item.kind === 'habit' ? lookup.habitOf(item.id) : undefined
   const goal = session ? lookup.goalOf(session.goalId) : undefined
   return (
-    <li className={`today-item${item.done ? ' today-item--done' : ''}`}>
+    <li className={`today-item${item.done ? ' today-item--done' : ''}`} data-drag-row={item.kind === 'task' ? '' : undefined}>
+      {item.kind === 'task' && !item.done && lookup.dragHandle && <DragHandle {...lookup.dragHandle(item.id)} />}
       <ItemGlyph item={item} habit={habit} goal={goal} />
-      <span className="today-item__text">
-        <span className="today-item__title">{item.title}</span>
-        <span className="today-item__sub">{item.subtitle}</span>
-      </span>
+      {item.kind === 'task' ? (
+        <button type="button" className="today-item__text today-item__text--btn" onClick={() => lookup.onOpenTask(item.id)}>
+          <span className="today-item__title">{item.title}</span>
+          <span className={`today-item__sub${item.urgent ? ' today-item__sub--urgent' : ''}`}>{item.subtitle}</span>
+        </button>
+      ) : (
+        <span className="today-item__text">
+          <span className="today-item__title">{item.title}</span>
+          <span className="today-item__sub">{item.subtitle}</span>
+        </span>
+      )}
       {session ? (
         <SessionActions
           item={item}
@@ -133,24 +147,27 @@ function laterRows(items: LaterItem[], lookup: LaterLookup): ReactNode {
   return items.map((item) => <LaterRow key={`${item.kind}:${item.id}`} item={item} lookup={lookup} />)
 }
 
-/** Tareas propias de ayer que quedaron pendientes: traerlas o descartarlas. */
-function YesterdayRow({ tasks, onBring, onDismiss }: Readonly<{ tasks: Task[]; onBring: () => void; onDismiss: () => void }>) {
+/** Tareas propias de días anteriores de esta semana que quedaron pendientes: traerlas o descartarlas. */
+function EarlierRow({ tasks, today, onBring, onDismiss }: Readonly<{ tasks: Task[]; today: string; onBring: () => void; onDismiss: () => void }>) {
+  const fromYesterday = tasks.every((t) => t.planDate === addDays(today, -1))
+  const n = tasks.length
+  const title = fromYesterday
+    ? n === 1 ? '1 tarea de ayer' : `${n} tareas de ayer`
+    : n === 1 ? '1 tarea de días anteriores' : `${n} tareas de días anteriores`
   return (
     <li className="today-item">
       <span className="today-item__glyph" aria-hidden="true">
         <IconClock size={16} />
       </span>
       <span className="today-item__text">
-        <span className="today-item__title">
-          {tasks.length === 1 ? '1 tarea de ayer' : `${tasks.length} tareas de ayer`}
-        </span>
+        <span className="today-item__title">{title}</span>
         <span className="today-item__sub">{tasks.map((t) => t.title).join(' · ')}</span>
       </span>
       <span className="today-item__links">
-        <button className="btn--link today-item__link" onClick={onBring}>
+        <button type="button" className="btn--link today-item__link" onClick={onBring}>
           Traer
         </button>
-        <button className="btn--link today-item__link" onClick={onDismiss}>
+        <button type="button" className="btn--link today-item__link" onClick={onDismiss}>
           Descartar
         </button>
       </span>
@@ -158,24 +175,18 @@ function YesterdayRow({ tasks, onBring, onDismiss }: Readonly<{ tasks: Task[]; o
   )
 }
 
-interface AddTaskProps {
-  open: boolean
-  title: string
-  inputRef: RefObject<HTMLInputElement | null>
-  onToggle: () => void
-  onTitle: (title: string) => void
-  onSubmit: (e: SubmitEvent<HTMLFormElement>) => void
-}
-
 interface LaterSectionProps {
   pending: LaterItem[]
   done: LaterItem[]
   lookup: LaterLookup
   hasPartialSession: boolean
-  yesterday: Task[]
-  onBringYesterday: () => void
-  onDismissYesterday: () => void
-  addTask: AddTaskProps
+  today: string
+  earlier: Task[]
+  onBringEarlier: () => void
+  onDismissEarlier: () => void
+  onAdd: () => void
+  /** Línea de capacidad: lo que suman las tareas frente al tiempo libre. */
+  capacity?: string | null
 }
 
 /** "Más tarde hoy": lo pendiente del día, lo hecho plegado y la entrada para sumar algo. */
@@ -184,52 +195,30 @@ export function LaterSection({
   done,
   lookup,
   hasPartialSession,
-  yesterday,
-  onBringYesterday,
-  onDismissYesterday,
-  addTask,
+  today,
+  earlier,
+  onBringEarlier,
+  onDismissEarlier,
+  onAdd,
+  capacity,
 }: Readonly<LaterSectionProps>) {
   return (
     <section className="today-section" aria-label="Más tarde hoy">
       <div className="today-later__head">
         <span className="section-title">Más tarde hoy</span>
-        <button
-          type="button"
-          className="today-later__add"
-          aria-label="Agregar algo para hoy"
-          aria-expanded={addTask.open}
-          onClick={addTask.onToggle}
-        >
+        <button type="button" className="today-later__add" aria-label="Anotar una tarea para hoy" onClick={onAdd}>
           <IconPlus size={16} />
         </button>
       </div>
 
-      {addTask.open && (
-        <form className="row" onSubmit={addTask.onSubmit}>
-          <input
-            ref={addTask.inputRef}
-            className="input"
-            placeholder="Agrega algo para hoy…"
-            value={addTask.title}
-            onChange={(e) => addTask.onTitle(e.target.value)}
-            maxLength={300}
-            autoCapitalize="sentences"
-            autoCorrect="on"
-            enterKeyHint="send"
-            inputMode="text"
-          />
-          <button className="iconbtn" type="submit" aria-label="Agregar tarea" disabled={!addTask.title.trim()}>
-            <IconPlus size={18} />
-          </button>
-        </form>
-      )}
+      {capacity && <p className="today-capacity">{capacity}</p>}
 
-      <ul className="today-list">
-        {yesterday.length > 0 && (
-          <YesterdayRow tasks={yesterday} onBring={onBringYesterday} onDismiss={onDismissYesterday} />
+      <ul className="today-list" data-drop="today">
+        {earlier.length > 0 && (
+          <EarlierRow tasks={earlier} today={today} onBring={onBringEarlier} onDismiss={onDismissEarlier} />
         )}
         {laterRows(pending, lookup)}
-        {pending.length === 0 && yesterday.length === 0 && (
+        {pending.length === 0 && earlier.length === 0 && (
           <li className="today-item today-item--empty">
             <span className="today-item__sub">Nada más por hoy</span>
           </li>

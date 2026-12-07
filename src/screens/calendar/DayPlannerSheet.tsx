@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { canResize, type DayContextHabit, type DayItem, type DayQuestion } from '@/domain/dayPlan'
-import { appliedLabel, applyLabel, cardNotes, draftSections, limitLabel, type DraftRow } from '@/screens/calendar/dayDraftView'
-import { DAY_MESSAGE_MAX } from '@/domain/dayPlanAi'
+import { addedTag, appliedLabel, applyLabel, cardNotes, draftSections, limitLabel, untimedLabel, type DraftRow } from '@/screens/calendar/dayDraftView'
+import { DAY_MESSAGE_MAX, type WeekTaskContext } from '@/domain/dayPlanAi'
 import type { DayOpExecutors } from '@/domain/dayOps'
 import { useDayPlanner, type DayPlanner } from '@/hooks/useDayPlanner'
 import { formatDuration, formatTime12, formatWeekday } from '@/lib/date'
@@ -31,6 +31,7 @@ export function DayPlannerSheet({
   baseItems,
   habits,
   goals,
+  week,
   executors,
   onClose,
   onManual,
@@ -40,6 +41,7 @@ export function DayPlannerSheet({
   baseItems: DayItem[]
   habits: DayContextHabit[]
   goals: Array<{ id: string; title: string }>
+  week?: WeekTaskContext[]
   executors: DayOpExecutors
   onClose: () => void
   /** Cierra esta hoja y abre "Reorganizar el día" (a mano). */
@@ -51,6 +53,7 @@ export function DayPlannerSheet({
     baseItems,
     habits,
     goals,
+    week,
     executors,
   })
   // A dónde iba la persona cuando se le pidió confirmar: cerrar o reorganizar a mano.
@@ -389,7 +392,6 @@ function Draft({ planner }: Readonly<{ planner: DayPlanner }>) {
   }
 
   const done = planner.applied
-  const newTag = done ? 'Agregado' : 'Nuevo'
   const cardProps = { planner, byRef, editing, onEdit: setEditing }
   const limit = limitLabel(planner.plan)
   let order = 0
@@ -406,14 +408,14 @@ function Draft({ planner }: Readonly<{ planner: DayPlanner }>) {
             <p className="reorg-kicker">{done ? 'Se agregó a tu día' : 'Esto se agregará a tu día'}</p>
           )}
           {s.added.map((r) => (
-            <DraftCard key={r.item.ref} row={r} tag={newTag} index={order++} {...cardProps} />
+            <DraftCard key={r.item.ref} row={r} tag={addedTag(r.item, done)} index={order++} {...cardProps} />
           ))}
           {s.addedUntimed.map((i) => (
             <div key={i.ref} className="dayplan-card" style={cardStyle(i, order++)}>
               <div className="dayplan-card__main dayplan-card__main--static">
-                <span className="dayplan-card__tag">{newTag}</span>
+                <span className="dayplan-card__tag">{addedTag(i, done)}</span>
                 <span className="dayplan-card__title">{i.title}</span>
-                <span className="dayplan-card__time">Sin hora · cuando puedas</span>
+                <span className="dayplan-card__time">{untimedLabel(i)}</span>
               </div>
             </div>
           ))}

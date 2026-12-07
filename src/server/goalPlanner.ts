@@ -30,6 +30,8 @@ import type { ChatContext, ChatTurn, CoachReply, CriterionOption } from '../doma
 import { COACH_SYSTEM } from '../domain/planningMethod.js'
 import { DAY_NO_CHANGE_REPLY, DAY_REPAIR_NOTE, DAY_RESPONSE_SCHEMA, DAY_SYSTEM, buildDayPrompt, changesDay, parseDayReply } from '../domain/dayPlanAi.js'
 import type { DayAiContext, DayAiReply } from '../domain/dayPlanAi.js'
+import { WEEK_RESPONSE_SCHEMA, WEEK_SYSTEM, buildWeekPrompt, parseWeekReply } from '../domain/weekPlan.js'
+import type { WeekPlanContext, WeekPlanReply } from '../domain/weekPlan.js'
 import { buildTypePrompt, parseTypeSuggestion, typeResponseSchema } from '../domain/goalType.js'
 import type { GoalTypeSuggestion } from '../domain/goalType.js'
 import { TEMPLATES } from '../domain/templates.js'
@@ -47,6 +49,8 @@ export interface GoalPlanner {
   goalType(title: string, why: string | null): Promise<GoalTypeSuggestion>
   /** Un turno del asistente de agenda: entiende el día contado en texto libre. */
   day(ctx: DayAiContext, history: ChatTurn[], message: string): Promise<DayAiReply>
+  /** Propone en qué día va cada tarea de la semana sin día. */
+  week(ctx: WeekPlanContext): Promise<WeekPlanReply>
 }
 
 
@@ -102,6 +106,7 @@ export function createGoalPlanner(chain: ModelChain, log: (line: string) => void
         parseTypeSuggestion(raw, TEMPLATE_KEYS),
       ),
     day: (ctx, history, message) => planDayTurn(ctx, history, message),
+    week: (ctx) => call(buildWeekPrompt(ctx), WEEK_RESPONSE_SCHEMA, (raw) => parseWeekReply(raw, ctx), undefined, WEEK_SYSTEM),
   }
 
   /**

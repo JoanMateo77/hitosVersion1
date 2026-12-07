@@ -20,6 +20,7 @@ export function AgendaBlock({
   defaultOpen,
   past,
   onAdd,
+  drop,
   ...handlers
 }: {
   day: string
@@ -28,6 +29,8 @@ export function AgendaBlock({
   defaultOpen: boolean
   past: boolean
   onAdd?: () => void
+  /** Destino de arrastre: soltar aquí deja la tarea a la hora del bloque. */
+  drop?: string
 } & AgendaRowHandlers) {
   const [open, setOpen] = useState(defaultOpen)
   const [mounted, setMounted] = useState(defaultOpen)
@@ -44,6 +47,7 @@ export function AgendaBlock({
   const bodyId = `blk-${day}-${block.key}`
   return (
     <div
+      data-drop={drop}
       className={`blk${open ? ' blk--open' : ''}${sessions > 0 ? ' blk--session' : ''}${past ? ' ag-row--past' : ''}`}
       style={rowAccent(first)}
     >

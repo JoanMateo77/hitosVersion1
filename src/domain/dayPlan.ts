@@ -21,7 +21,7 @@ export type AttentionMode =
 
 export const ATTENTION_MODES: readonly AttentionMode[] = ['focus', 'physical', 'routine', 'audio']
 
-export type DayItemSource = 'new' | 'event' | 'session' | 'habit'
+export type DayItemSource = 'new' | 'event' | 'session' | 'habit' | 'task'
 
 /** Áreas que la IA puede asignar a algo nuevo (las de NicheId sin 'otra', que es gris). */
 export const DAY_AREAS = ['salud', 'finanzas', 'carrera', 'aprendizaje', 'relaciones', 'creatividad', 'bienestar'] as const
@@ -30,7 +30,7 @@ export type DayWindow = 'morning' | 'afternoon' | 'evening'
 export const DAY_WINDOWS: readonly DayWindow[] = ['morning', 'afternoon', 'evening']
 
 export interface DayItem {
-  /** 'new:1' | 'event:<id>' | 'session:<key>' | 'habit:<id>:<slot>' */
+  /** 'new:1' | 'event:<id>' | 'session:<key>' | 'habit:<id>:<slot>' | 'task:<id>' */
   ref: string
   source: DayItemSource
   title: string
@@ -62,6 +62,14 @@ export interface DayItem {
   originalStart?: string | null
   /** Hora de fin que tenía un evento existente (para deshacer el movimiento). */
   originalEnd?: string | null
+  /** Plazo de una tarea (fecha 'YYYY-MM-DD'). */
+  due?: string | null
+  /** Tarea de la semana sin día que la IA trae a este día: lunes de su semana, para deshacer. */
+  fromWeek?: string | null
+  /** Algo nuevo que va a la lista de la semana, sin día. */
+  scope?: 'week'
+  /** false si la persona no dio la duración y la IA tampoco: no se guarda como estimación. */
+  durationGiven?: boolean
 }
 
 export interface PlacedItem {
@@ -109,6 +117,9 @@ const LAST_MINUTE = 1439
  * cambia de hora si la persona lo pide.
  */
 const isHabit = (i: DayItem) => i.source === 'habit'
+
+/** Lo nuevo y lo traído de la semana se ubican igual: no tenían lugar en este día. */
+export const isFresh = (i: DayItem) => i.source === 'new' || Boolean(i.fromWeek)
 
 export function canOverlap(a: DayItem, b: DayItem): boolean {
   if (isHabit(a) || isHabit(b)) return true
@@ -159,7 +170,7 @@ export function planDay(input: PlanDayInput): DayPlan {
   const buffer = input.bufferMin ?? DAY_DEFAULTS.bufferMin
   // Un existente sin hora (p. ej. una sesión sin hora) es contexto: no se le
   // asigna una sola por abrir la hoja; solo si la IA o la persona se la dan.
-  const isUntimed = (i: DayItem) => i.untimed || (i.source !== 'new' && !i.start)
+  const isUntimed = (i: DayItem) => i.untimed || (!isFresh(i) && !i.start)
   const timed = input.items.filter((i) => !isUntimed(i))
   const fixed = timed.filter((i) => i.fixed && i.start)
   const placed: Slot[] = fixed.map((i) => slotAt(i, timeToMinutes(i.start as string)))
@@ -190,9 +201,9 @@ export function planDay(input: PlanDayInput): DayPlan {
   const anchored = timed.filter((i) => !i.fixed && i.start)
   for (const it of anchored) {
     const slot = slotAt(it, timeToMinutes(it.start as string))
-    const against = it.source === 'new' ? placed : placed.filter((s) => s.item.fixed)
+    const against = isFresh(it) ? placed : placed.filter((s) => s.item.fixed)
     const clash = against.some((s) => overlaps(s, slot) && !canOverlap(s.item, it))
-    const past = it.source === 'new' && slot.startMin < lower
+    const past = isFresh(it) && slot.startMin < lower
     if (clash || past) {
       relocatedFrom.set(it.ref, slot.startMin)
       queue.push({ ...it, window: it.window ?? windowOfMinutes(slot.startMin) })
@@ -330,7 +341,7 @@ function toPlaced(s: Slot, all: Slot[]): PlacedItem {
   const original = s.item.originalStart ?? null
   let status: PlacedItem['status'] = 'new'
   // Un existente sin hora que recibe una también cuenta como movido (sin "from").
-  if (s.item.source !== 'new') status = original === start ? 'same' : 'moved'
+  if (!isFresh(s.item)) status = original === start ? 'same' : 'moved'
   const out: PlacedItem = {
     ref: s.item.ref,
     start,
@@ -348,13 +359,30 @@ function toPlaced(s: Slot, all: Slot[]): PlacedItem {
 }
 
 /**
+ * Minutos libres que quedan en el día con lo ya ubicado (los hábitos no ocupan
+ * tiempo). Es la única cifra de capacidad que la IA puede citar.
+ */
+export function freeMinutes(plan: DayPlan, items: DayItem[], bounds: { nowMin: number | null; dayStart?: string; dayEnd?: string }): number {
+  const habits = new Set(items.filter(isHabit).map((i) => i.ref))
+  const startMin = timeToMinutes(bounds.dayStart ?? DAY_DEFAULTS.dayStart)
+  const from = bounds.nowMin === null ? startMin : Math.max(startMin, bounds.nowMin)
+  const to = timeToMinutes(bounds.dayEnd ?? DAY_DEFAULTS.dayEnd)
+  if (to <= from) return 0
+  const busy = plan.placed
+    .filter((p) => !habits.has(p.ref))
+    .map((p) => ({ startMin: timeToMinutes(p.start), endMin: timeToMinutes(p.end) }))
+  return freeIntervals(busy, from, to).reduce((sum, f) => sum + f.endMin - f.startMin, 0)
+}
+
+/**
  * Borrador tras una respuesta de la IA: lo existente que no devolvió queda como
  * estaba (nunca se pierde lo que ya había en el día); lo nuevo es lo que devolvió.
  */
 export function mergeAiItems(prev: DayItem[], next: DayItem[]): DayItem[] {
   const byRef = new Map(next.map((i) => [i.ref, i]))
-  const existing = prev.filter((i) => i.source !== 'new').map((i) => byRef.get(i.ref) ?? i)
-  return [...existing, ...next.filter((i) => i.source === 'new')]
+  // Lo traído de la semana lo decide la respuesta: puede llegar o salir del borrador.
+  const existing = prev.filter((i) => i.source !== 'new' && !i.fromWeek).map((i) => byRef.get(i.ref) ?? i)
+  return [...existing, ...next.filter((i) => i.fromWeek), ...next.filter((i) => i.source === 'new')]
 }
 
 /* ===== Preguntas del algoritmo, efectos y operaciones ===================== */
@@ -500,7 +528,23 @@ export function applyEffect(items: DayItem[], effect: DayEffect): DayItem[] {
 export type DayOp =
   | { kind: 'createEvent'; ref: string; title: string; start: string; end: string; area: DayArea | null }
   | { kind: 'createSession'; ref: string; goalId: string; start: string; durationMin: number }
-  | { kind: 'createTask'; ref: string; title: string; area: DayArea | null }
+  | {
+      kind: 'createTask'
+      ref: string
+      title: string
+      area: DayArea | null
+      durationMin: number | null
+      due: string | null
+      /** 'week' = sin día, en la lista de la semana. */
+      scope: 'day' | 'week'
+      /** Hora, solo cuando un ítem nuevo con plazo quedó ubicado: con plazo es tarea, no evento. */
+      start?: string | null
+    }
+  /**
+   * Día y hora de una tarea existente. fromWeek = lunes de la semana de la que
+   * salió (deshacer la devuelve ahí); null si ya era de este día.
+   */
+  | { kind: 'scheduleTask'; ref: string; taskId: string; start: string | null; prevStart: string | null; fromWeek: string | null }
   /** end null = el evento no tiene hora de fin (se conserva así al moverlo). */
   | { kind: 'moveEvent'; ref: string; eventId: string; start: string; end: string | null; prevStart: string | null; prevEnd: string | null }
   /** start null = la sesión vuelve a quedar sin hora (al deshacer). */
@@ -516,6 +560,10 @@ export interface DayContextHabit {
 
 const after = (ref: string, prefix: string) => ref.slice(prefix.length)
 
+function scheduleOp(it: DayItem, start: string | null): DayOp {
+  return { kind: 'scheduleTask', ref: it.ref, taskId: after(it.ref, 'task:'), start, prevStart: it.originalStart ?? null, fromWeek: it.fromWeek ?? null }
+}
+
 /** Traduce el borrador a operaciones (spec §3.4). Lo que no cambia no genera nada. */
 export function planToOps(plan: DayPlan, items: DayItem[], habits: DayContextHabit[]): DayOp[] {
   const byRef = new Map(items.map((i) => [i.ref, i]))
@@ -524,7 +572,19 @@ export function planToOps(plan: DayPlan, items: DayItem[], habits: DayContextHab
   for (const p of plan.placed) {
     const it = byRef.get(p.ref)
     if (!it || p.status === 'same') continue
-    if (it.source === 'new') {
+    if (it.source === 'new' && !it.goalId && it.due) {
+      // El evento no tiene plazo: lo nuevo con plazo se guarda como tarea con hora para no perderlo.
+      ops.push({
+        kind: 'createTask',
+        ref: it.ref,
+        title: it.title,
+        area: it.area ?? null,
+        durationMin: it.durationGiven === false ? null : it.durationMin,
+        due: it.due,
+        scope: 'day',
+        start: p.start,
+      })
+    } else if (it.source === 'new') {
       ops.push(
         it.goalId
           ? { kind: 'createSession', ref: it.ref, goalId: it.goalId, start: p.start, durationMin: it.durationMin }
@@ -540,6 +600,8 @@ export function planToOps(plan: DayPlan, items: DayItem[], habits: DayContextHab
         prevStart: it.originalStart ?? null,
         prevEnd: it.originalEnd ?? null,
       })
+    } else if (it.source === 'task') {
+      ops.push(scheduleOp(it, p.start))
     } else if (it.source === 'session') {
       ops.push({ kind: 'moveSession', ref: it.ref, sessionKey: after(it.ref, 'session:'), start: p.start, prevStart: it.originalStart ?? null })
     } else {
@@ -557,7 +619,18 @@ export function planToOps(plan: DayPlan, items: DayItem[], habits: DayContextHab
   }
   for (const ref of plan.untimed) {
     const it = byRef.get(ref)
-    if (it?.source === 'new') ops.push({ kind: 'createTask', ref, title: it.title, area: it.area ?? null })
+    if (it?.source === 'new') {
+      ops.push({
+        kind: 'createTask',
+        ref,
+        title: it.title,
+        area: it.area ?? null,
+        // Una tarea suelta sin duración dicha no inventa una: la de 30 min es solo para ubicar.
+        durationMin: it.durationGiven === false ? null : it.durationMin,
+        due: it.due ?? null,
+        scope: it.scope === 'week' ? 'week' : 'day',
+      })
+    } else if (it?.source === 'task' && it.fromWeek) ops.push(scheduleOp(it, null))
   }
   return ops
 }

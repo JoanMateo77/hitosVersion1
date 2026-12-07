@@ -56,7 +56,7 @@ export function draftSections(plan: DayPlan, items: DayItem[]): DraftSections {
     added: rows.filter((r) => r.placed.status === 'new'),
     addedUntimed: plan.untimed.flatMap((ref) => {
       const i = byRef.get(ref)
-      return i?.source === 'new' ? [i] : []
+      return i && (i.source === 'new' || i.fromWeek) ? [i] : []
     }),
     moved: rows.filter((r) => r.placed.status === 'moved'),
     unplaced: items.filter((i) => unplacedRefs.has(i.ref)),
@@ -66,6 +66,17 @@ export function draftSections(plan: DayPlan, items: DayItem[]): DraftSections {
 
 const things = (n: number) => `${n} ${n === 1 ? 'cosa' : 'cosas'}`
 const changes = (n: number) => `${n} ${n === 1 ? 'cambio' : 'cambios'}`
+
+/** Etiqueta de una tarjeta agregada: lo traído de la semana se distingue de lo nuevo. */
+export function addedTag(item: DayItem, applied: boolean): string {
+  if (item.fromWeek) return 'De la semana'
+  return applied ? 'Agregado' : 'Nuevo'
+}
+
+/** Cuándo queda algo sin hora: en la lista de la semana o en este día. */
+export function untimedLabel(item: DayItem): string {
+  return item.scope === 'week' ? 'Para esta semana · sin día' : 'Sin hora · cuando puedas'
+}
 
 /** Texto del botón: qué pasa al tocarlo. */
 export function applyLabel(ops: DayOp[]): string {

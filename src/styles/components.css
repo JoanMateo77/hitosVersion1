@@ -409,42 +409,6 @@ fieldset.row {
   color: var(--text);
 }
 
-/* ---- Tareas (plan del día) --------------------------------------------- */
-.task {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s3);
-  padding: var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius);
-}
-.task__main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.task__title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.task--done .task__title {
-  text-decoration: line-through;
-  color: var(--text-faint);
-}
-/* Tarea del foco semanal — borde verde a la izquierda, sin gritar. */
-.task--focus {
-  border-left: 3px solid var(--primary);
-}
-.task__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-}
 /* Check redondo */
 .check {
   flex: none;
@@ -1347,7 +1311,7 @@ select.input {
   border-radius: 18px;
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
 }
-/* Skeleton "task-shaped" — replica la forma del .task para una transición continua. */
+/* Skeleton con forma de fila de tarea, para una transición continua. */
 .skeleton-task {
   display: flex;
   align-items: center;
@@ -1809,7 +1773,6 @@ select.input {
    ============================================================================ */
 
 /* Elevación: la superficie es plana; las tarjetas se separan por contraste. */
-.task,
 .ev {
   box-shadow: var(--shadow-sm);
   transition: transform var(--dur-tap) var(--ease-out), box-shadow var(--dur-state) var(--ease-out), border-color var(--dur-tap) var(--ease-out);
@@ -1817,7 +1780,6 @@ select.input {
 
 /* Estados táctiles (hover solo con puntero; tap depress en todos) */
 @media (hover: hover) {
-  .task:hover,
   .ev:hover {
     transform: translateY(-1px);
     border-color: var(--border);
@@ -1871,10 +1833,6 @@ select.input:focus {
   100% {
     transform: scale(1);
   }
-}
-.task--done {
-  opacity: 0.72;
-  transition: opacity var(--dur-state) var(--ease-out);
 }
 
 /* Pantallas completas (login, onboarding, asistente): wordmark grande en
