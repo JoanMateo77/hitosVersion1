@@ -80,7 +80,7 @@ import { NextStep, QuickNote, type StageProgress } from '@/screens/today/TodayHe
 import { TodayVoice } from '@/screens/today/TodayVoice'
 import { LaterSection, type LaterLookup } from '@/screens/today/TodayLater'
 import { TodayWeek } from '@/screens/today/TodayWeek'
-import { TaskCapture, type CaptureScope, type CapturedTask } from '@/screens/today/TaskCapture'
+import { TaskCapture, type CaptureScope, type CapturedTask } from '@/screens/tasks/TaskCapture'
 import { TaskSheet } from '@/screens/tasks/TaskSheet'
 import { goalsInView } from '@/domain/goals'
 import { frameForStreak } from '@/domain/frames'
@@ -636,19 +636,11 @@ export function Today() {
     )
   }
 
-  function saveCaptured(c: CapturedTask) {
+  async function saveCaptured(c: CapturedTask) {
+    const created = await createTask(userId, c)
+    setTasks((prev) => [...prev, created])
     setCapture(null)
-    void withErrorHandling(async () => {
-      const created = await createTask(userId, {
-        title: c.title,
-        planDate: c.scope === 'today' ? today : null,
-        weekStart: monday,
-        durationMin: c.durationMin,
-        dueDate: c.dueDate,
-      })
-      setTasks((prev) => [...prev, created])
-      if (c.scope === 'week') toast('Anotada para esta semana.', 'success')
-    })
+    if (!c.planDate) toast('Anotada para esta semana.', 'success')
   }
 
   /** Cambio de una tarea con su reverso si el servidor no lo acepta. */
@@ -911,7 +903,7 @@ export function Today() {
         earlier={earlierPending}
         onBringEarlier={bringEarlier}
         onDismissEarlier={dismissEarlier}
-        onAdd={() => setCapture('today')}
+        onAdd={() => setCapture('day')}
         capacity={capacity}
       />
 
