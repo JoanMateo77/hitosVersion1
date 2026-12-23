@@ -52,14 +52,14 @@ async function runOne(op: DayOp, ex: DayOpExecutors): Promise<DoneOp> {
   }
 }
 
-/** En orden; se detiene en el primer error y devuelve lo que sí se hizo. */
-export async function runOps(ops: DayOp[], ex: DayOpExecutors): Promise<{ done: DoneOp[]; failed: DayOp | null }> {
+/** En orden; se detiene en el primer error y devuelve lo que sí se hizo y el motivo. */
+export async function runOps(ops: DayOp[], ex: DayOpExecutors): Promise<{ done: DoneOp[]; failed: DayOp | null; error?: unknown }> {
   const done: DoneOp[] = []
   for (const op of ops) {
     try {
       done.push(await runOne(op, ex))
-    } catch {
-      return { done, failed: op }
+    } catch (error) {
+      return { done, failed: op, error }
     }
   }
   return { done, failed: null }

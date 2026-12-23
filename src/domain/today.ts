@@ -1,5 +1,6 @@
 import type { CalendarEvent, Habit, HabitCheck, NicheId, Session, Task } from '@/lib/types'
 import { eventSpan, rangeLabel, sessionSpan } from '@/domain/agenda'
+import { timeToMinutes } from '@/domain/clock'
 import { frameForStreak } from '@/domain/frames'
 import { looseArea } from '@/domain/looseArea'
 import { dueState, taskMeta } from '@/domain/weekTasks'
@@ -156,12 +157,6 @@ export interface LaterItem {
   urgent?: boolean
 }
 
-/** "HH:MM" -> minutos desde medianoche. */
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(':')
-  return Number(h) * 60 + Number(m)
-}
-
 const KIND_ORDER: Record<LaterItemKind, number> = { session: 0, habit: 1, event: 2, task: 3 }
 
 /**
@@ -188,7 +183,7 @@ function sessionItem({ session, goalTitle }: { session: Session; goalTitle: stri
     id: session.id,
     title: `Sesión · ${goalTitle}`,
     subtitle: span.start ? rangeLabel(span.start, span.end) : formatCommitted(session),
-    startMin: session.plannedTime ? toMinutes(session.plannedTime) : null,
+    startMin: session.plannedTime ? timeToMinutes(session.plannedTime) : null,
     done: session.status === 'done' || session.status === 'partial' || session.status === 'missed',
   }
 }
@@ -199,10 +194,10 @@ function habitTiming(h: Habit, checks: HabitCheck[], today: string, doneCount: n
     const next = nextSlot(h, checks, today)
     const nextTime = next === null ? null : (h.times?.[next] ?? null)
     const prefix = nextTime ? `próxima ${formatTime12(nextTime)} · ` : ''
-    return { subtitle: `${prefix}${doneCount} de ${target}`, startMin: nextTime ? toMinutes(nextTime) : null }
+    return { subtitle: `${prefix}${doneCount} de ${target}`, startMin: nextTime ? timeToMinutes(nextTime) : null }
   }
   const soloTime = h.times?.[0] ?? null
-  return { subtitle: soloTime ? formatTime12(soloTime) : 'Sin hora', startMin: soloTime ? toMinutes(soloTime) : null }
+  return { subtitle: soloTime ? formatTime12(soloTime) : 'Sin hora', startMin: soloTime ? timeToMinutes(soloTime) : null }
 }
 
 function habitItem(h: Habit, checks: HabitCheck[], today: string): LaterItem {
@@ -218,7 +213,7 @@ function eventItem(e: CalendarEvent): LaterItem {
     id: e.id,
     title: e.title,
     subtitle,
-    startMin: e.startTime ? toMinutes(e.startTime) : null,
+    startMin: e.startTime ? timeToMinutes(e.startTime) : null,
     done: Boolean(e.doneAt),
     area: looseArea(e.title, e.area),
   }
@@ -247,7 +242,7 @@ export function laterTodayItems(input: LaterTodayInput): LaterItem[] {
       id: t.id,
       title: t.title,
       subtitle: taskMeta(t, input.today),
-      startMin: t.startTime ? toMinutes(t.startTime) : null,
+      startMin: t.startTime ? timeToMinutes(t.startTime) : null,
       done: t.status === 'done',
       area: looseArea(t.title, t.area),
       urgent: ['today', 'overdue'].includes(dueState(t, input.today)),

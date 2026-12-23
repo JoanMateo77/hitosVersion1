@@ -2,6 +2,7 @@ import type { ScheduleBlock, Session, SessionStatus, TargetKind } from '@/lib/ty
 import { weekdayMon0 } from '@/domain/commitment'
 import type { SessionSync } from '@/domain/scheduleEdit'
 import { supabase } from '@/lib/supabase'
+import { shortTime } from '@/domain/timeFormat'
 
 interface SessionRow {
   id: string
@@ -34,7 +35,7 @@ function mapSession(row: SessionRow): Session {
     targetValue: row.target_value,
     unit: row.unit,
     // Postgres devuelve "HH:MM:SS"; en la app usamos "HH:MM".
-    plannedTime: row.planned_time ? row.planned_time.slice(0, 5) : null,
+    plannedTime: shortTime(row.planned_time),
     startedAt: row.started_at,
     endedAt: row.ended_at,
     actualValue: row.actual_value,

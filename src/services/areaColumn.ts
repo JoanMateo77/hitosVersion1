@@ -1,20 +1,7 @@
 import type { NicheId } from '@/lib/types'
+import { NICHES } from '@/domain/niches'
 
-const AREAS: ReadonlySet<string> = new Set<NicheId>([
-  'salud',
-  'finanzas',
-  'carrera',
-  'aprendizaje',
-  'relaciones',
-  'creatividad',
-  'bienestar',
-  'otra',
-])
-
-/** La columna aún no existe en la base (una migración sin aplicar). */
-export function isMissingColumn(error: { code?: string } | null): boolean {
-  return error?.code === '42703' || error?.code === 'PGRST204'
-}
+const AREAS: ReadonlySet<string> = new Set(NICHES.map((n) => n.id))
 
 /** Área guardada en events/tasks (0022), o null si no hay o no es válida. */
 export function readArea(value: unknown): NicheId | null {

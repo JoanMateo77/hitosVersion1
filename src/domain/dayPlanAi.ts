@@ -9,6 +9,7 @@
 import { ATTENTION_MODES, DAY_AREAS, DAY_DEFAULTS, DAY_WINDOWS, freeMinutes, planDay, type AttentionMode, type DayArea, type DayItem, type DayWindow, type PlacedItem } from './dayPlan.js'
 import type { ChatTurn } from './coachChat.js'
 import { timeToMinutes } from './clock.js'
+import { cleanText, isRecord, readTime } from './aiJson.js'
 import { asData } from './promptData.js'
 import { honestReply } from './honestReply.js'
 
@@ -128,10 +129,6 @@ export const DAY_RESPONSE_SCHEMA = {
 
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 
-function clean(text: unknown, max = 200): string {
-  return typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, max) : ''
-}
-
 function weekdayOf(dateISO: string): string {
   const d = new Date(`${dateISO}T12:00:00Z`)
   return Number.isNaN(d.getTime()) ? '' : WEEKDAYS[d.getUTCDay()]
@@ -231,13 +228,7 @@ function readArea(v: unknown): DayArea | null {
   return DAY_AREAS.includes(v as DayArea) ? (v as DayArea) : null
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v)
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 const NEW_REF = /^new:\d+$/
-
-function readTime(v: unknown): string | null {
-  return typeof v === 'string' && HHMM.test(v) ? v : null
-}
 
 /** Minutos entre dos horas válidas, o null si no forman un rango. */
 function rangeOf(start: unknown, end: unknown): number | null {
@@ -301,7 +292,7 @@ interface MergeOptions {
 /** Une un ítem de la IA sobre su versión del contexto (o los valores por defecto). */
 function mergeItem(raw: Record<string, unknown>, base: DayItem | undefined, ref: string, { goalIds, date }: MergeOptions): DayItem | null {
   const isNew = !base || base.source === 'new'
-  const title = isNew ? clean(raw.title, 80) || base?.title || '' : (base as DayItem).title
+  const title = isNew ? cleanText(raw.title, 80) || base?.title || '' : (base as DayItem).title
   if (!title) return null
   // Un evento existente siempre tiene hora y es fijo: la IA puede moverlo de
   // hora, nunca dejarlo sin hora ni volverlo flexible.
@@ -368,8 +359,8 @@ function readQuestions(v: unknown): DayAiReply['questions'] {
   return v
     .filter(isRecord)
     .map((q) => ({
-      text: clean(q.text),
-      options: Array.isArray(q.options) ? q.options.map((o) => clean(o, 60)).filter(Boolean).slice(0, MAX_OPTIONS) : [],
+      text: cleanText(q.text),
+      options: Array.isArray(q.options) ? q.options.map((o) => cleanText(o, 60)).filter(Boolean).slice(0, MAX_OPTIONS) : [],
     }))
     .filter((q) => q.text && q.options.length >= 2)
     .slice(0, DAY_MAX_QUESTIONS)
@@ -418,12 +409,12 @@ const SOURCES = new Set(['new', 'event', 'session', 'habit', 'task'])
 /** Lee un ítem del contexto que manda el cliente; null si no tiene la forma de DayItem. */
 export function readDayItem(v: unknown): DayItem | null {
   if (!isRecord(v) || typeof v.ref !== 'string' || !SOURCES.has(v.source as string)) return null
-  const title = clean(v.title, 80)
+  const title = cleanText(v.title, 80)
   const durationMin = readDuration(v.durationMin)
   if (!title || durationMin === null) return null
   const start = readTime(v.start)
   const item: DayItem = {
-    ref: clean(v.ref, 120),
+    ref: cleanText(v.ref, 120),
     source: v.source as DayItem['source'],
     title,
     fixed: v.fixed === true && start !== null,
@@ -431,7 +422,7 @@ export function readDayItem(v: unknown): DayItem | null {
     durationMin,
     window: DAY_WINDOWS.includes(v.window as DayWindow) ? (v.window as DayWindow) : null,
     mode: ATTENTION_MODES.includes(v.mode as AttentionMode) ? (v.mode as AttentionMode) : 'focus',
-    goalId: typeof v.goalId === 'string' ? clean(v.goalId, MAX_ID) || null : null,
+    goalId: typeof v.goalId === 'string' ? cleanText(v.goalId, MAX_ID) || null : null,
     together: readGroup(v.together),
     untimed: v.untimed === true,
   }
@@ -457,7 +448,7 @@ export function readDayItem(v: unknown): DayItem | null {
 /** null si la respuesta no sirve (la cadena prueba el siguiente modelo). */
 export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | null {
   if (!isRecord(raw)) return null
-  const reply = honestReply(clean(raw.reply, 400))
+  const reply = honestReply(cleanText(raw.reply, 400))
   if (!reply) return null
   const byRef = new Map(ctx.items.map((i) => [i.ref, i]))
   // Solo se puede traer una tarea de la semana que llegó en <semana>.
@@ -467,7 +458,7 @@ export function parseDayReply(raw: unknown, ctx: DayAiContext): DayAiReply | nul
   const opts = { goalIds: new Set(ctx.goals.map((g) => g.id)), date: ctx.date }
 
   const assumptions = Array.isArray(raw.assumptions)
-    ? raw.assumptions.map((a) => clean(a, 140)).filter(Boolean).slice(0, MAX_ASSUMPTIONS)
+    ? raw.assumptions.map((a) => cleanText(a, 140)).filter(Boolean).slice(0, MAX_ASSUMPTIONS)
     : []
 
   const returned = new Map<string, DayItem>()
@@ -534,7 +525,7 @@ function titleWords(title: string): Set<string> {
 
 /** true si el título que trae la IA no comparte ninguna palabra con el del ítem que dice editar. */
 function isOtherActivity(rawTitle: unknown, baseTitle: string): boolean {
-  const next = titleWords(clean(rawTitle, 80))
+  const next = titleWords(cleanText(rawTitle, 80))
   if (next.size === 0) return false
   const prev = titleWords(baseTitle)
   return ![...next].some((w) => prev.has(w))

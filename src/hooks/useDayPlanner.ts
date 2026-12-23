@@ -18,6 +18,7 @@ import { DAY_MAX_QUESTIONS, applyLimits, type DayAiReply, type WeekTaskContext }
 import { autoDecision } from '@/domain/dayAuto'
 import { failedOpTitle, runOps, undoOps, type DayOpExecutors, type DoneOp } from '@/domain/dayOps'
 import { requestDayPlan } from '@/services/goalPlan'
+import { friendlyError } from '@/lib/errors'
 
 export interface DayMessage {
   id: string
@@ -182,9 +183,9 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, week, ex
       setDone(result.done)
       if (result.failed) {
         const title = failedOpTitle(result.failed, new Map(items.map((i) => [i.ref, i.title])))
-        setError(
-          `No se pudo guardar ${title ? `«${title}»` : 'un cambio'}. Lo que sí se guardó lo puedes deshacer.`,
-        )
+        const summary = `No se pudo guardar ${title ? `«${title}»` : 'un cambio'}.`
+        const reason = friendlyError(result.error, '')
+        setError([summary, reason, 'Lo que sí se guardó lo puedes deshacer.'].filter(Boolean).join(' '))
       }
     } finally {
       setSaving(false)

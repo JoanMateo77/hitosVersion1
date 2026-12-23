@@ -2,7 +2,7 @@ import type { Task } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { startOfWeek, todayISO } from '@/lib/date'
 import { closedSpent } from '@/domain/taskFocus'
-import { isMissingColumn } from '@/services/areaColumn'
+import { isMissingColumn } from '@/services/postgrestErrors'
 import { listTasksForWeek, mapTask, type TaskRow } from '@/services/tasks'
 
 /** La base aún no tiene la migración 0023: no hay dónde guardar el tiempo de enfoque. */

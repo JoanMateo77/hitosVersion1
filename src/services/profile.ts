@@ -6,6 +6,8 @@ import { listSessionsInRange } from '@/services/sessions'
 import { globalStreak } from '@/domain/sessions'
 import { addDays, todayISO } from '@/lib/date'
 import { BREAK_RANGE, DEFAULT_BREAK_MIN, DEFAULT_FOCUS_MIN, FOCUS_RANGE, clampMinutes } from '@/domain/taskFocus'
+import { shortTime } from '@/domain/timeFormat'
+import { isMissingColumn } from '@/services/postgrestErrors'
 
 interface ProfileRow {
   id: string
@@ -35,7 +37,7 @@ function mapProfile(row: ProfileRow): Profile {
     defaultSessionMinutes: row.default_session_minutes ?? null,
     priorityGoalId: row.priority_goal_id ?? null,
     avatarUrl: row.avatar_url ?? null,
-    dailyDigestTime: row.daily_digest_time ? row.daily_digest_time.slice(0, 5) : null,
+    dailyDigestTime: shortTime(row.daily_digest_time),
     focusMinutes: row.focus_minutes ?? DEFAULT_FOCUS_MIN,
     breakMinutes: row.break_minutes ?? DEFAULT_BREAK_MIN,
     createdAt: row.created_at,
@@ -213,7 +215,7 @@ export async function setDailyDigestTime(userId: string, time: string | null): P
     .select('*')
     .single()
   if (error) {
-    if (['42703', 'PGRST204'].includes(error.code)) {
+    if (isMissingColumn(error)) {
       throw new Error('Falta aplicar la migración 0017 para el recordatorio diario.')
     }
     throw new Error(error.message)
@@ -236,7 +238,7 @@ export async function setFocusTimes(
     .select('*')
     .single()
   if (error) {
-    if (['42703', 'PGRST204'].includes(error.code)) {
+    if (isMissingColumn(error)) {
       throw new Error('Falta aplicar la migración 0023 para guardar los tiempos de enfoque.')
     }
     throw new Error(error.message)

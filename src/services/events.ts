@@ -1,6 +1,9 @@
 import type { CalendarEvent, NicheId } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
-import { isMissingColumn, readArea, withoutArea } from '@/services/areaColumn'
+import { readArea, withoutArea } from '@/services/areaColumn'
+import { isMissingColumn } from '@/services/postgrestErrors'
+import { timeToMinutes } from '@/domain/clock'
+import { shortTime } from '@/domain/timeFormat'
 
 interface EventRow {
   id: string
@@ -17,11 +20,6 @@ interface EventRow {
   created_at: string
   /** Ausente hasta que se aplique la migración 0022. */
   area?: string | null
-}
-
-/** Normaliza "HH:MM:SS" (tipo time de Postgres) a "HH:MM" para la UI. */
-function shortTime(t: string | null): string | null {
-  return t ? t.slice(0, 5) : null
 }
 
 function mapEvent(row: EventRow): CalendarEvent {
@@ -130,13 +128,6 @@ export async function deleteEvent(id: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
-/** Minutos entre dos horas "HH:MM[:SS]" del mismo día (0 si el rango es inválido). */
-function minutesBetween(start: string, end: string): number {
-  const [sh, sm] = start.split(':').map(Number)
-  const [eh, em] = end.split(':').map(Number)
-  return eh * 60 + em - (sh * 60 + sm)
-}
-
 /**
  * Minutos agendados por meta en un rango, sumando solo eventos CON horario que
  * estén ligados a una meta (Sección 4.2: "esta semana le dedicaste X a tu meta").
@@ -159,7 +150,7 @@ export async function minutesByGoalInRange(
   if (error) throw new Error(error.message)
   const mins = new Map<string, number>()
   for (const row of data as { goal_id: string; start_time: string; end_time: string }[]) {
-    const d = minutesBetween(row.start_time, row.end_time)
+    const d = timeToMinutes(row.end_time) - timeToMinutes(row.start_time)
     if (d > 0) mins.set(row.goal_id, (mins.get(row.goal_id) ?? 0) + d)
   }
   return mins

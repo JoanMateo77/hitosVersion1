@@ -15,6 +15,7 @@ import { readHistory, readStages, type ChatContext, type ChatTurn } from '../dom
 import { DAY_MAX_ITEMS, DAY_MAX_WEEK_TASKS, DAY_MESSAGE_MAX, MAX_ID, readDate, readDayItem, type DayAiContext, type WeekTaskContext } from '../domain/dayPlanAi.js'
 import { DAY_AREAS, type DayArea } from '../domain/dayPlan.js'
 import { WEEK_MAX_DAYS, WEEK_MAX_TASKS, WEEK_MESSAGE_MAX, type WeekPlanContext, type WeekPlanDay } from '../domain/weekPlan.js'
+import { isRecord, readTime } from '../domain/aiJson.js'
 import { DAY_DEFAULTS, type DayItem } from '../domain/dayPlan.js'
 import type { GoalPlanner } from './goalPlanner.js'
 import type { MemoryTake, QuotaRefund } from './quotaStore.js'
@@ -25,7 +26,14 @@ import type { MemoryTake, QuotaRefund } from './quotaStore.js'
  */
 export const DAILY_LIMIT = 100
 
-const ACTIONS = new Set(['questions', 'plan', 'refine', 'chat', 'criteria', 'type', 'day', 'week'])
+const COACH_ACTIONS = ['questions', 'plan', 'refine', 'chat', 'criteria', 'type'] as const
+type CoachAction = (typeof COACH_ACTIONS)[number]
+const isCoachAction = (v: unknown): v is CoachAction => COACH_ACTIONS.includes(v as CoachAction)
+
+/** Un pedido real (un día lleno con su conversación) queda muy por debajo. */
+export const MAX_BODY_CHARS = 200_000
+/** El asistente hace unas pocas preguntas; más que esto no viene de la app. */
+export const MAX_ANSWERS = 20
 
 export interface PlanMetaDeps {
   /** Devuelve el id del usuario dueño del token, o null si no es válido. */
@@ -56,6 +64,7 @@ function readAnswers(value: unknown): QuestionAnswer[] {
     .filter((a): a is Record<string, unknown> => a !== null)
     .map((a) => ({ question: str(a.question) ?? '', answer: str(a.answer) ?? '' }))
     .filter((a) => a.question && a.answer)
+    .slice(0, MAX_ANSWERS)
 }
 
 function readInput(b: Record<string, unknown>): GoalPlanInput | null {
@@ -90,18 +99,15 @@ function readChatContext(b: Record<string, unknown>, input: GoalPlanInput): Chat
   }
 }
 
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 /** Lo que ya hay en el día más el borrador: existentes y nuevos, con margen. */
 const DAY_MAX_CONTEXT_ITEMS = 60
-
-const isObj = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v)
 
 /** Tareas de la semana que manda el cliente, recortadas y con forma válida. */
 export function readWeekTasks(v: unknown, max = DAY_MAX_WEEK_TASKS): WeekTaskContext[] {
   if (!Array.isArray(v)) return []
   return v
-    .filter(isObj)
+    .filter(isRecord)
     .filter((t) => typeof t.id === 'string' && t.id.trim() && typeof t.title === 'string' && t.title.trim())
     .slice(0, max)
     .map((t) => ({
@@ -129,9 +135,8 @@ function readDayRequest(b: Record<string, unknown>): DayRequest | null {
   const date = str(b.date)
   const now = str(b.now)
   const message = str(b.message)?.trim() ?? ''
-  if (!date || !ISO_DATE.test(date) || !now || !HHMM.test(now)) return null
+  if (!date || !ISO_DATE.test(date) || !readTime(now) || !now) return null
   if (!message || message.length > DAY_MESSAGE_MAX) return null
-  const time = (v: unknown, fallback: string) => (typeof v === 'string' && HHMM.test(v) ? v : fallback)
   const goals = (Array.isArray(b.goals) ? b.goals : [])
     .map((g) => (g != null && typeof g === 'object' ? (g as Record<string, unknown>) : null))
     .filter((g): g is Record<string, unknown> => g !== null && typeof g.id === 'string' && typeof g.title === 'string')
@@ -150,8 +155,8 @@ function readDayRequest(b: Record<string, unknown>): DayRequest | null {
       date,
       now,
       today: b.today === true,
-      dayStart: time(b.dayStart, DAY_DEFAULTS.dayStart),
-      dayEnd: time(b.dayEnd, DAY_DEFAULTS.dayEnd),
+      dayStart: readTime(b.dayStart) ?? DAY_DEFAULTS.dayStart,
+      dayEnd: readTime(b.dayEnd) ?? DAY_DEFAULTS.dayEnd,
       items,
       goals,
       week: readWeekTasks(b.week),
@@ -173,7 +178,7 @@ export function readWeekRequest(b: Record<string, unknown>): WeekRequest | null 
   if (!today || message.length > WEEK_MESSAGE_MAX) return null
   const seen = new Set<string>()
   const days: WeekPlanDay[] = (Array.isArray(b.days) ? b.days : [])
-    .filter(isObj)
+    .filter(isRecord)
     .map((d) => ({ date: readDate(d.date), freeMin: d.freeMin, placed: d.placed }))
     .filter((d): d is { date: string; freeMin: unknown; placed: unknown } => d.date !== null && d.date >= today && !seen.has(d.date) && Boolean(seen.add(d.date)))
     .slice(0, WEEK_MAX_DAYS)
@@ -193,7 +198,7 @@ export function readWeekRequest(b: Record<string, unknown>): WeekRequest | null 
 
 /** Pedido ya validado: la acción y los datos que necesita. */
 interface CoachRequest {
-  action: string
+  action: CoachAction
   input: GoalPlanInput
   body: Record<string, unknown>
   currentPlan: ReturnType<typeof parseGoalPlan>
@@ -201,10 +206,12 @@ interface CoachRequest {
   message: string
 }
 
-async function readBody(request: Request): Promise<Record<string, unknown> | null> {
+async function readBody(request: Request): Promise<Record<string, unknown> | 'too_large' | null> {
   try {
-    const parsed: unknown = await request.json()
-    return parsed != null && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
+    const text = await request.text()
+    if (text.length > MAX_BODY_CHARS) return 'too_large'
+    const parsed: unknown = JSON.parse(text)
+    return isRecord(parsed) ? parsed : null
   } catch {
     return null
   }
@@ -215,7 +222,7 @@ function readCoachRequest(body: Record<string, unknown>): CoachRequest | null {
   const input = readInput(body)
   // Sin acción = "plan"; una acción que no es texto no es válida (nada de "[object Object]").
   const action = body.action === undefined ? 'plan' : body.action
-  if (!input || typeof action !== 'string' || !ACTIONS.has(action)) return null
+  if (!input || !isCoachAction(action)) return null
   // Un plan a pulir puede tener 0 sugerencias ("tu camino está completo").
   const currentPlan = action === 'refine' ? parseGoalPlan(body.plan, 0) : null
   const instruction = str(body.instruction)?.trim() ?? ''
@@ -261,6 +268,7 @@ export async function handlePlanMeta(request: Request, deps: PlanMetaDeps): Prom
   if (!userId) return json(401, { error: { code: 'unauthenticated' } })
 
   const body = await readBody(request)
+  if (body === 'too_large') return json(413, { error: { code: 'body_too_large' } })
   const req = body && readRequest(body)
   if (!req) return json(400, { error: { code: 'invalid_body' } })
 
@@ -268,13 +276,12 @@ export async function handlePlanMeta(request: Request, deps: PlanMetaDeps): Prom
   if (!refundQuota) return json(429, { error: { code: 'daily_limit' } })
 
   try {
-    if (req.action === 'week') return json(200, await planner.week((req as WeekRequest).ctx))
+    if (req.action === 'week') return json(200, await planner.week(req.ctx))
     if (req.action === 'day') {
       // La agenda no usa la memoria de comportamiento de metas.
-      const r = req as DayRequest
-      return json(200, await planner.day(r.ctx, r.history, r.message))
+      return json(200, await planner.day(req.ctx, req.history, req.message))
     }
-    return json(200, await runAction(req as CoachRequest, planner, () => deps.loadSignals(userId, token)))
+    return json(200, await runAction(req, planner, () => deps.loadSignals(userId, token)))
   } catch (err) {
     console.error('[plan-meta] fallo del planner:', err instanceof Error ? err.message : 'desconocido')
     // Se espera: en serverless lo pendiente tras responder puede no correr.
@@ -314,13 +321,22 @@ export function createMemoryQuota(limit = DAILY_LIMIT, now = () => new Date(), m
   }
 }
 
+/** Sin este registro, una caída de Auth se ve igual que un token inválido. */
+function logVerifyFailure(reason: string) {
+  console.error('[plan-meta] no se pudo verificar la sesión:', reason)
+}
+
 /** Valida el access token contra Supabase Auth y devuelve el id del usuario. */
 export function createSupabaseVerifier(supabaseUrl: string, anonKey: string) {
   return async (accessToken: string): Promise<string | null> => {
     const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(5_000),
-    }).catch(() => null)
+    }).catch((err: unknown) => {
+      logVerifyFailure(err instanceof Error ? err.message : 'desconocido')
+      return null
+    })
+    if (res && res.status >= 500) logVerifyFailure(`HTTP ${res.status}`)
     if (!res?.ok) return null
     const user = (await res.json()) as { id?: unknown }
     return typeof user.id === 'string' ? user.id : null

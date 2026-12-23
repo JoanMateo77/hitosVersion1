@@ -2,10 +2,16 @@
  * Tour de "Organizar con IA": aparece la primera vez, avanza tocando el botón,
  * sigue dentro de la hoja y no vuelve a salir. Supabase e IA falsos (e2e/mock.ts).
  */
-import { expect, test, type Browser } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import { buildFixtures } from './fixtures/data'
 import { mockSession, SESSION_STORAGE_KEY } from './fixtures/session'
 import { installMocks, newLog } from './mock'
+
+async function settle(page: Page) {
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity),
+  )
+}
 
 async function open(browser: Browser, viewport: { width: number; height: number }, path = '/', tourDone = false) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block', locale: 'es-CO' })
@@ -39,7 +45,7 @@ for (const viewport of [
     const sheet = page.getByRole('dialog', { name: /Organizar el/ })
     await expect(sheet).toBeVisible()
     await expect(bubble).toContainText('2 de 3')
-    await page.waitForTimeout(500)
+    await settle(page)
     await page.screenshot({ path: test.info().outputPath(`tour-2-${viewport.width}.png`) })
 
     // Un ejemplo llena el cuadro de texto.
@@ -48,7 +54,7 @@ for (const viewport of [
 
     await bubble.getByRole('button', { name: 'Siguiente' }).click()
     await expect(bubble).toContainText('3 de 3')
-    await page.waitForTimeout(400)
+    await settle(page)
     await page.screenshot({ path: test.info().outputPath(`tour-3-${viewport.width}.png`) })
     await bubble.getByRole('button', { name: 'Entendido' }).click()
     await expect(bubble).toHaveCount(0)

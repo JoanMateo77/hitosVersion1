@@ -3,6 +3,7 @@
  * fija (las plantillas): el modelo solo elige claves de esa lista y el
  * servidor descarta cualquier otra. Imports relativos: corre en el servidor.
  */
+import { cleanText } from './aiJson.js'
 import { asData } from './promptData.js'
 
 export interface GoalTypeOption {
@@ -24,8 +25,6 @@ export const CUSTOM_TYPE_KEY = 'personalizada'
 const MAX_ALTERNATIVES = 2
 /** Largo máximo de la razón de la IA. El borrador del cliente usa el mismo tope. */
 export const TYPE_REASON_MAX = 120
-
-const clean = (text: string, max: number) => text.replaceAll(/\s+/g, ' ').trim().slice(0, max)
 
 export function typeResponseSchema(keys: readonly string[]): object {
   return {
@@ -61,7 +60,7 @@ export function parseTypeSuggestion(raw: unknown, keys: readonly string[]): Goal
   const r = raw as Record<string, unknown>
   const valid = new Set(keys)
   if (typeof r.key !== 'string' || !valid.has(r.key)) return null
-  const reason = typeof r.reason === 'string' ? clean(r.reason, TYPE_REASON_MAX) : ''
+  const reason = typeof r.reason === 'string' ? cleanText(r.reason, TYPE_REASON_MAX) : ''
   const alternatives = Array.isArray(r.alternatives)
     ? [...new Set(r.alternatives.filter((k): k is string => typeof k === 'string' && valid.has(k)))]
         .filter((k) => k !== r.key && k !== CUSTOM_TYPE_KEY)

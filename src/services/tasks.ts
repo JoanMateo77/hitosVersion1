@@ -1,7 +1,9 @@
 import type { NicheId, Task, TaskSource, TaskStatus } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { addDays, startOfWeek } from '@/lib/date'
-import { isMissingColumn, readArea, withoutArea } from '@/services/areaColumn'
+import { readArea, withoutArea } from '@/services/areaColumn'
+import { isMissingColumn } from '@/services/postgrestErrors'
+import { shortTime } from '@/domain/timeFormat'
 
 export interface TaskRow {
   id: string
@@ -32,8 +34,7 @@ export function mapTask(row: TaskRow): Task {
     title: row.title,
     planDate: row.plan_date,
     weekStart: row.week_start ?? null,
-    // Postgres devuelve el tipo time como "HH:MM:SS".
-    startTime: row.start_time ? row.start_time.slice(0, 5) : null,
+    startTime: shortTime(row.start_time),
     durationMin: row.duration_min ?? null,
     dueDate: row.due_date ?? null,
     spentSeconds: row.spent_seconds ?? 0,

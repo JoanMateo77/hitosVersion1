@@ -14,7 +14,7 @@ function goal(over: Partial<Goal> = {}): Goal {
   return {
     id: 'g1', userId: 'u1', title: 'Aprender inglés', why: null, targetDate: null, area: 'aprendizaje',
     successCriteria: null, templateKey: 'x', lastReviewedAt: null, status: 'active',
-    createdAt: '2026-06-01T00:00:00Z', completedAt: null, ...over,
+    createdAt: '2026-06-01T00:00:00Z', completedAt: null, color: null, coverPath: null, coverOnCard: false, ...over,
   }
 }
 function session(over: Partial<DayAgendaSession> = {}): DayAgendaSession {

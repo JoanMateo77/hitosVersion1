@@ -21,3 +21,8 @@ export function formatTime12(hhmm: string): string {
   if (h === 0) h = 12
   return `${h}:${mStr} ${suffix}`
 }
+
+/** "08:30:00" (tipo time de Postgres) → "08:30". */
+export function shortTime(time: string | null | undefined): string | null {
+  return time ? time.slice(0, 5) : null
+}
