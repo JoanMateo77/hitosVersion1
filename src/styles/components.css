@@ -65,9 +65,6 @@
 .stack--lg {
   --gap: var(--s4);
 }
-.stack--xl {
-  --gap: var(--s6);
-}
 .row {
   display: flex;
   align-items: center;
@@ -92,9 +89,6 @@ fieldset.row {
 }
 .row--sm {
   --gap: var(--s1);
-}
-.row--lg {
-  --gap: var(--s4);
 }
 .row--between {
   justify-content: space-between;
@@ -443,15 +437,6 @@ fieldset.row {
   animation: check-pop var(--dur-state) var(--ease-spring);
 }
 
-/* Glyph de nicho en la fila de hábito: alinea el ícono con la primera línea
-   del título, como en la tarjeta de sesión. */
-.today-habit__glyph {
-  flex: none;
-  display: inline-flex;
-  margin-top: 5px;
-  color: var(--niche, var(--text-muted));
-}
-
 /* Etiqueta de origen / área */
 .tag {
   display: inline-flex;
@@ -723,54 +708,6 @@ fieldset.row {
   animation: celebrate-pop var(--dur-layout) var(--ease-spring) both;
   /* Escalonado: cada nodo entra 120 ms después del anterior (--i lo pone el JSX). */
   animation-delay: calc(240ms + var(--i, 0) * 120ms);
-}
-
-/* Legacy (clases del viejo roadmap, dejadas como no-op para no romper otros usos) */
-.roadmap__step {
-  display: flex;
-  gap: var(--s3);
-  align-items: flex-start;
-  position: relative;
-  padding-bottom: var(--s4);
-}
-.roadmap__step:last-child {
-  padding-bottom: 0;
-}
-.roadmap__node {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
-  border: 2px solid var(--border);
-  background: var(--surface);
-  color: var(--text-faint);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  z-index: 1;
-}
-.roadmap__step--current .roadmap__node {
-  border-color: var(--success);
-  color: var(--success);
-}
-.roadmap__step--done .roadmap__node {
-  background: var(--success);
-  border-color: var(--success);
-  color: var(--on-primary);
-}
-/* Hito tocable (cuando el camino es interactivo) */
-.roadmap__hit {
-  display: flex;
-  gap: var(--s3);
-  align-items: flex-start;
-  width: 100%;
-  padding: 0;
-  text-align: left;
-  background: none;
-  border: none;
-  color: inherit;
 }
 
 /* ---- Barra inferior (móvil/tablet) --------------------------------------
@@ -1145,11 +1082,6 @@ fieldset.row {
 .cal-dot--goal {
   background: var(--primary);
 }
-.cal-cell__more {
-  font-size: 9px;
-  line-height: 1;
-  color: var(--text-muted);
-}
 
 .cal-day__label {
   font-weight: 700;
@@ -1170,18 +1102,6 @@ fieldset.row {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   color: var(--text);
-}
-.ev__time {
-  flex: none;
-  min-width: 48px;
-  padding-top: 2px;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-muted);
-}
-.ev__title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
 }
 
 .iconbtn--sm {
@@ -2140,18 +2060,6 @@ select.input:focus {
   outline-offset: -4px;
 }
 
-/* Sección colapsable de metas terminadas/archivadas en la pantalla de Metas. */
-.goals-finished {
-  margin-top: var(--s5);
-}
-.goals-finished__summary {
-  cursor: pointer;
-  padding: var(--s2) 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 /* Progreso: línea de tiempo del camino recorrido. */
 
 .timeline {
@@ -2410,21 +2318,8 @@ select.input:focus {
   gap: var(--s3);
   align-items: flex-start;
 }
-.coach__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--primary-soft);
-  color: var(--action-text);
-}
 .coach__cta {
   justify-self: start;
-}
-.coach__loading {
-  color: var(--action-text);
 }
 .coach__q {
   border: none;
@@ -2506,28 +2401,6 @@ select.input:focus {
   cursor: pointer;
 }
 
-/* --- Mini-cadena de la semana (Hábitos): un punto por día --- */
-.weekstrip__dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-.weekstrip__dot--done {
-  background: var(--success);
-}
-.weekstrip__dot--partial {
-  background: var(--warning);
-}
-.weekstrip__dot--missed {
-  background: var(--surface-3);
-}
-.weekstrip__dot--future {
-  border: 1.5px dashed var(--border);
-}
-.weekstrip__dot--free {
-  border: 1px solid var(--border-soft);
-}
-
 /* ============================================================================
    Jerarquía 2026-06: cabeceras consistentes, secciones con cabeza propia y
    layouts de escritorio reales (Hoy y Perfil dejan de ser un stack móvil
@@ -2553,36 +2426,8 @@ select.input:focus {
   margin-top: var(--s6);
 }
 
-/* Meta-línea de la cabecera (fecha + racha) — una sola línea, bien alineada. */
-.screen__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  margin-bottom: var(--s1);
-}
-
-/* Aviso contextual (sesión sin confirmar / meta olvidada): tarjeta con
-   borde ámbar coherente, sin inline styles. */
-.card--warn {
-  border-color: color-mix(in srgb, var(--warning) 55%, var(--border-soft));
-}
-.card--danger {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border-soft));
-}
-
 /* Utilidades de separación (reemplazan margin-top inline repetidos). */
-.mt-1 { margin-top: var(--s1); }
-.mt-2 { margin-top: var(--s2); }
-.mt-3 { margin-top: var(--s3); }
-.mt-4 { margin-top: var(--s4); }
-.mt-5 { margin-top: var(--s5); }
-.mt-6 { margin-top: var(--s6); }
-.mt-8 { margin-top: var(--s8); }
-.mb-3 { margin-bottom: var(--s3); }
 .mb-4 { margin-bottom: var(--s4); }
-.m-0 { margin: 0; }
 
 /* --- Perfil: grilla de tarjetas en escritorio ------------------------------ */
 .settings-grid {
@@ -2602,9 +2447,6 @@ select.input:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s5);
     align-items: start;
-  }
-  .settings-grid > .settings-grid__wide {
-    grid-column: 1 / -1;
   }
 }
 
@@ -2708,20 +2550,6 @@ select.input:focus {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--s1);
-}
-/* Avance de lectura de la colección, en el color del área. */
-.learn-card__bar {
-  height: 5px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.learn-card__bar span {
-  display: block;
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--niche, var(--success));
-  transition: width var(--dur-layout) var(--ease-out);
 }
 
 /* "Sigue: …" — el próximo paso concreto, no solo un contador. */
@@ -3250,11 +3078,6 @@ select.input:focus {
   margin: 0;
   width: 100%;
   text-align: center;
-}
-.dayplan-footer__note {
-  margin: 0;
-  color: var(--action-text);
-  font-weight: 600;
 }
 .dayplan-applied {
   width: 100%;

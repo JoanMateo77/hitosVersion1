@@ -140,10 +140,6 @@
   border-radius: 20px;
   overflow: hidden;
 }
-/* Variante compacta: tarjetas de resumen y bloques dentro de la hoja. */
-.hab-card--tight {
-  border-radius: 16px;
-}
 
 /* Fila de hábito. Sin borde ni fondo propios para poder ser <button> sin que
    el navegador le ponga los suyos; position relative sostiene el separador. */

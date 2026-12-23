@@ -125,7 +125,6 @@ ul {
   /* Pero el contenido editable / leíble sí — devolvemos selección donde toca. */
   .input,
   .textarea,
-  .task__title,
   .screen__title,
   .screen__subtitle,
   p,
