@@ -3925,6 +3925,9 @@ button.ag-row:active,
   margin: 0;
   font-weight: 600;
 }
+.discard__detail {
+  margin: 0;
+}
 .discard__actions {
   display: flex;
   align-items: center;

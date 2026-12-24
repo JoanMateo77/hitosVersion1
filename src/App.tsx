@@ -97,7 +97,7 @@ function AuthedApp() {
     )
   }
   return (
-    <SignedInContext value={true}>
+    <SignedInContext value={user.id}>
       <ProfiledApp
         // Otra cuenta sin pasar por el login vuelve a montar todo: nada de la anterior sigue en pantalla.
         key={user.id}

@@ -1,5 +1,5 @@
 import { GOTO_WIZARD_KEY } from '@/app/onboardingIntent'
-import { adoptNoteDrafts, removeNoteDrafts } from '@/lib/noteDraft'
+import { adoptNoteDrafts, listNoteDrafts, removeNoteDrafts } from '@/lib/noteDraft'
 import { WIZARD_DRAFT_KEY } from '@/lib/wizardDraft'
 
 // Toda clave nueva con datos de la cuenta va aquí; las preferencias del dispositivo no.
@@ -99,4 +99,33 @@ export function clearSessionData(): void {
     }
   }
   removeNoteDrafts(owner)
+}
+
+/** Campos de formulario que alguien escribe a mano; el resto son elecciones que se rehacen. */
+const WRITTEN_FIELDS = ['title', 'why', 'notes', 'criteria']
+
+function hasWrittenField(raw: string | null): boolean {
+  try {
+    const draft = JSON.parse(raw ?? 'null') as Record<string, unknown> | null
+    return WRITTEN_FIELDS.some((field) => typeof draft?.[field] === 'string' && draft[field].trim() !== '')
+  } catch {
+    return false
+  }
+}
+
+/** ¿Hay algo escrito y sin guardar que clearSessionData borraría? */
+export function hasUnsavedText(userId: string): boolean {
+  const note = listNoteDrafts(userId).some(
+    (d) => d.title.trim() !== '' || d.body.trim() !== '' || (d.items ?? []).some((i) => i.text.trim() !== ''),
+  )
+  if (note) return true
+  try {
+    return liveKeys(sessionStorage, AREAS[0]).some(
+      (key) =>
+        (key === WIZARD_DRAFT_KEY || key.startsWith(GOAL_EDIT_DRAFT_PREFIX) || key.startsWith(EVENT_EDIT_DRAFT_PREFIX)) &&
+        hasWrittenField(sessionStorage.getItem(key)),
+    )
+  } catch {
+    return false
+  }
 }

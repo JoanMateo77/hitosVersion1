@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import { deleteAccount, signOut } from '@/services/auth'
+import { SignOutButton } from '@/components/SignOutButton'
 import { setDailyDigestTime, setFocusTimes, updateRhythm, uploadAvatar } from '@/services/profile'
 import { FocusTimesPicker } from '@/screens/tasks/FocusTimesPicker'
 import { disablePush, enablePush, getPushState } from '@/lib/push'
@@ -450,9 +451,7 @@ export function ProfileScreen() {
       {/* ----- Cuenta ----- */}
       <section className="card stack stack--sm" aria-label="Cuenta">
         <h2 className="section-title">Cuenta</h2>
-        <button className="btn btn--ghost btn--block" onClick={handleSignOut} disabled={signingOut}>
-          {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
-        </button>
+        <SignOutButton userId={userId} className="btn btn--ghost btn--block" busy={signingOut} onSignOut={handleSignOut} />
         {!confirmDelete ? (
           <button
             className="btn--link"

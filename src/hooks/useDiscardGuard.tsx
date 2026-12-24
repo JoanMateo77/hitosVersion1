@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ConfirmPrompt } from '@/components/ConfirmPrompt'
 
 /**
  * Confirmación dentro de una hoja con cambios sin guardar. `guard` va en la
@@ -16,17 +17,13 @@ export function useDiscardGuard(dirty: boolean) {
   function prompt(discard: () => void) {
     if (!asking || !dirty) return null
     return (
-      <div className="discard" role="alertdialog" aria-label="Tienes cambios sin guardar">
-        <p className="discard__text">Tienes cambios sin guardar</p>
-        <div className="discard__actions">
-          <button type="button" className="btn btn--secondary" autoFocus onClick={() => setAsking(false)}>
-            Seguir editando
-          </button>
-          <button type="button" className="btn--danger-link" onClick={discard}>
-            Descartar
-          </button>
-        </div>
-      </div>
+      <ConfirmPrompt
+        title="Tienes cambios sin guardar"
+        keepLabel="Seguir editando"
+        discardLabel="Descartar"
+        onKeep={() => setAsking(false)}
+        onDiscard={discard}
+      />
     )
   }
 
