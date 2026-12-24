@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuth } from '@/app/useAuth'
 import { loadNoteDraft, NOTE_DRAFT_KEY, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 import { claimSessionData } from '@/lib/sessionLeftovers'
@@ -149,5 +149,48 @@ describe('sesión caducada o cambio de cuenta sin cerrar sesión', () => {
     expect(removeDevicePush).toHaveBeenCalledTimes(1)
     act(() => fake.listeners.forEach((l) => l('SIGNED_IN', { user: { id: 'user-a' } })))
     expect(sessionValues()).not.toContain(null)
+  })
+})
+
+describe('avisos al cambiar de cuenta', () => {
+  it('una pestaña de A que despierta cuando el dispositivo ya es de B no le apaga los avisos', () => {
+    claimSessionData('user-a')
+    const sleeping = { ...sessionStorage }
+    claimSessionData('user-b')
+    for (const [key, value] of Object.entries(sleeping)) sessionStorage.setItem(key, value)
+
+    expect(claimSessionData('user-b')).toBe(false)
+  })
+})
+
+describe('sin espacio para apartar lo de la cuenta anterior', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  function fillStorage() {
+    const write = localStorage.setItem.bind(localStorage)
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === 'logralo.data-stash') throw new DOMException('lleno', 'QuotaExceededError')
+      write(key, value)
+    })
+  }
+
+  it('la cuenta nueva queda como dueña: la anterior no ve después sus lecturas', () => {
+    claimSessionData('user-a')
+    leaveAccountData()
+    fillStorage()
+
+    claimSessionData('user-b')
+    localStorage.setItem('logralo-learn-read', '["de-b"]')
+    vi.restoreAllMocks()
+    claimSessionData('user-a')
+
+    expect(localStorage.getItem('logralo-learn-read')).toBeNull()
+  })
+
+  it('igual avisa que el dispositivo era de otra cuenta', () => {
+    claimSessionData('user-a')
+    leaveAccountData()
+    fillStorage()
+    expect(claimSessionData('user-b')).toBe(true)
   })
 })

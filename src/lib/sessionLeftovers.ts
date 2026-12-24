@@ -45,10 +45,10 @@ function readStash(store: Storage): Record<string, Entries> {
 }
 
 /** Aparta lo del dueño anterior y devuelve a su sitio lo de `userId`. */
-function swapOwner(area: Area, userId: string): boolean {
+function swapOwner(area: Area, userId: string): void {
   const store = area.storage()
   const owner = store.getItem(OWNER_KEY)
-  if (owner === userId) return false
+  if (owner === userId) return
   const stash = readStash(store)
   const keys = owner ? liveKeys(store, area) : []
   if (owner) stash[owner] = Object.fromEntries(keys.map((k) => [k, store.getItem(k) ?? '']))
@@ -56,24 +56,33 @@ function swapOwner(area: Area, userId: string): boolean {
   delete stash[userId]
   // Primero se quita lo ajeno: si después no hay espacio para apartarlo, se pierde pero no se expone.
   for (const k of keys) store.removeItem(k)
+  // El dueño antes que el apartado: sin espacio, lo nuevo no puede quedar a nombre de la cuenta anterior.
+  store.setItem(OWNER_KEY, userId)
   store.setItem(STASH_KEY, JSON.stringify(stash))
   for (const [k, v] of Object.entries(mine)) store.setItem(k, v)
-  store.setItem(OWNER_KEY, userId)
-  return owner !== null
+}
+
+/** Solo localStorage: el sessionStorage de una pestaña dormida puede seguir a nombre de otra cuenta. */
+function deviceOwner(): string | null {
+  try {
+    return localStorage.getItem(OWNER_KEY)
+  } catch {
+    return null
+  }
 }
 
 /** Va antes de entregar la sesión a la app. True si el dispositivo era de otra cuenta. */
 export function claimSessionData(userId: string): boolean {
-  let changed = false
+  const previous = deviceOwner()
   for (const area of AREAS) {
     try {
-      changed = swapOwner(area, userId) || changed
+      swapOwner(area, userId)
     } catch {
       /* sin almacenamiento no quedó nada que apartar */
     }
   }
   adoptNoteDrafts(userId)
-  return changed
+  return previous !== null && previous !== userId
 }
 
 /** Borra lo de la cuenta con sesión; lo apartado de otras cuentas se conserva. */
