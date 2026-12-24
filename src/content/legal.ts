@@ -70,7 +70,7 @@ export const PRIVACY: LegalDocument = {
       title: 'Lo que queda en tu dispositivo',
       paragraphs: [
         'La app usa el almacenamiento local del navegador para mantener tu sesión iniciada y recordar el tema, las ayudas que ya viste, las lecturas y otras preferencias. También guarda los borradores que no has terminado, incluidas las notas que no se pudieron guardar, mientras siga abierta la pestaña. Si la instalas, se guardan en el dispositivo sus archivos para que abra más rápido; tus datos no se guardan en esa caché. Puedes borrar todo desde los ajustes del navegador.',
-        'Al cerrar sesión o eliminar tu cuenta, la app borra de ese dispositivo los borradores de tu cuenta y el registro local de lecturas; preferencias como el tema o las ayudas que ya viste se quedan. Si tu sesión caduca, o entra otra cuenta sin que hayas cerrado la tuya, tus borradores y lecturas quedan apartados en el dispositivo, sin mostrarse a la otra cuenta, y vuelven cuando entras de nuevo (los borradores, solo si no cerraste la pestaña).',
+        'Al cerrar sesión o eliminar tu cuenta, la app borra de ese dispositivo el registro local de lecturas y los borradores de la pestaña en la que lo haces; preferencias como el tema o las ayudas que ya viste se quedan. Los borradores de otras pestañas abiertas no se borran: quedan apartados, sin mostrarse a otra cuenta, hasta que cierres esas pestañas. Si tu sesión caduca, o entra otra cuenta sin que hayas cerrado la tuya, tus borradores y lecturas quedan apartados en el dispositivo, sin mostrarse a la otra cuenta, y vuelven cuando entras de nuevo (los borradores, solo si no cerraste la pestaña).',
       ],
     },
     {

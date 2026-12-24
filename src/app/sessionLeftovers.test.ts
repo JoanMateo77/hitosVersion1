@@ -5,6 +5,7 @@ import { useAuth } from '@/app/useAuth'
 import { loadNoteDraft, NOTE_DRAFT_KEY, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 import { claimSessionData } from '@/lib/sessionLeftovers'
 import { signOut } from '@/services/auth'
+import { PRIVACY } from '@/content/legal'
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
 
@@ -193,4 +194,10 @@ describe('sin espacio para apartar lo de la cuenta anterior', () => {
     fillStorage()
     expect(claimSessionData('user-b')).toBe(true)
   })
+})
+
+it('la política no promete borrar los borradores que viven en otras pestañas', () => {
+  const text = PRIVACY.sections.flatMap((section) => section.paragraphs ?? []).join(' ')
+  expect(text).toContain('Los borradores de otras pestañas abiertas no se borran: quedan apartados')
+  expect(text).not.toContain('borra de ese dispositivo los borradores de tu cuenta')
 })
