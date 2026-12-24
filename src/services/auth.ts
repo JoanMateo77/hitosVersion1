@@ -4,6 +4,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { sessionCache } from '@/lib/sessionCache'
 import { clearSessionData } from '@/lib/sessionLeftovers'
+import { deleteAccountPhotos } from '@/services/accountPhotos'
 
 /** Traduce los errores de auth de Supabase a mensajes claros en español. */
 function translateAuthError(message: string): string {
@@ -104,13 +105,30 @@ export async function signOut(): Promise<void> {
 }
 
 /**
- * Borra la cuenta y TODOS sus datos (RPC con privilegios del servidor; las
- * tablas hijas caen por ON DELETE CASCADE). Después cerramos la sesión local.
+ * Borra las fotos, la cuenta y TODOS sus datos (RPC con privilegios del
+ * servidor; las tablas hijas caen por ON DELETE CASCADE) y cierra la sesión local.
  */
 export async function deleteAccount(): Promise<void> {
+  const uid = (await getSession())?.user.id
+  if (!uid) throw new UserMessageError('Tu sesión expiró. Vuelve a entrar para eliminar tu cuenta.')
+  // Las fotos van primero: sin cuenta ya no hay sesión con la que borrarlas.
+  let photos: number
+  try {
+    photos = await deleteAccountPhotos(uid)
+  } catch {
+    throw new UserMessageError(
+      'No pudimos borrar todas tus fotos, así que tu cuenta no se eliminó (algunas fotos pueden haberse borrado). Revisa tu conexión e inténtalo de nuevo.',
+    )
+  }
   sessionCache.clear()
   const { error } = await supabase.rpc('delete_my_account')
-  if (error) throw new UserMessageError(translateAuthError(error.message))
+  if (error) {
+    throw new UserMessageError(
+      photos > 0
+        ? 'Tus fotos ya se borraron, pero no pudimos eliminar tu cuenta. Inténtalo de nuevo.'
+        : 'No pudimos eliminar tu cuenta. Inténtalo de nuevo.',
+    )
+  }
   await supabase.auth.signOut().catch(() => {})
 }
 
