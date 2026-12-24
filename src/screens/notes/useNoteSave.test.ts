@@ -97,6 +97,14 @@ describe('guardado automático', () => {
     expect(bodies()).toEqual(['antes de cerrar'])
   })
 
+  it('abrir y cerrar una lista no la reescribe aunque la base devuelva las claves en otro orden', async () => {
+    const note: Note = { ...(await seedNote('')), items: [{ done: false, text: 'pan' }] }
+    const sheet = open({ note, written: { title: '', body: '', items: [{ text: 'pan', done: false }] } })
+    sheet.unmount()
+    await wait()
+    expect(db.rows('notes')[0].updated_at).toBe(note.updatedAt)
+  })
+
   it('abrir y cerrar sin escribir no toca la nota', async () => {
     const note = await seedNote('intacta')
     const sheet = open({ note })

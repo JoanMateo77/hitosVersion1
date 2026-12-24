@@ -28,12 +28,13 @@ function cleanContent(text: Written) {
   }
 }
 
+/** Por valor: la base (jsonb) no conserva el orden de las claves de cada elemento. */
+function itemsKey(items: NoteItem[] | null): string {
+  return JSON.stringify(items?.map((i) => [i.text, i.done, i.indented === true]) ?? null)
+}
+
 function sameContent(note: Note, content: ReturnType<typeof cleanContent>): boolean {
-  return (
-    note.title === content.title &&
-    note.body === content.body &&
-    JSON.stringify(note.items) === JSON.stringify(content.items)
-  )
+  return note.title === content.title && note.body === content.body && itemsKey(note.items) === itemsKey(content.items)
 }
 
 /**
