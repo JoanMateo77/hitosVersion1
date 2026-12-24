@@ -12,9 +12,8 @@ import { useToast } from '@/app/toast'
 import type { Goal, Habit, HabitCheck, HabitSkip, NicheId } from '@/lib/types'
 import { listGoals } from '@/services/goals'
 import {
-  listHabitChecksInRange,
-  listHabitSkipsInRange,
-  listHabits,
+  HABIT_HISTORY_DAYS,
+  loadHabits,
   setHabitArchived,
   setHabitCheck,
   setHabitSkipped,
@@ -91,9 +90,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'todos', label: 'Todos' },
   { id: 'archivados', label: 'Archivados' },
 ]
-
-/** Días de checks que pedimos: alcanza para rachas largas y mejores rachas. */
-const CHECK_HISTORY_DAYS = 365
 
 /** Cuánto dura el festejo de "última repetición" (coincide con hab-halo). */
 const CELEBRATE_MS = 1200
@@ -355,7 +351,7 @@ export function Habits() {
   const [params, setParams] = useSearchParams()
   const today = todayISO()
   const weekStart = startOfWeek(today)
-  const historyFrom = addDays(today, -CHECK_HISTORY_DAYS)
+  const historyFrom = addDays(today, -HABIT_HISTORY_DAYS)
 
   // --- Datos (cache de sesión: se pinta lo último y se revalida por detrás) ---
   const cacheKey = `habits:${userId}`
@@ -374,18 +370,16 @@ export function Habits() {
     let active = true
     const to = todayISO()
     Promise.all([
-      listHabits(userId),
-      listHabitChecksInRange(userId, addDays(to, -CHECK_HISTORY_DAYS), to),
-      // Hasta el fin de la semana: los anillos miran también los días que faltan.
-      listHabitSkipsInRange(userId, addDays(to, -CHECK_HISTORY_DAYS), endOfWeek(to)),
+      // Saltos hasta el fin de la semana: los anillos miran también los días que faltan.
+      loadHabits(userId, addDays(to, -HABIT_HISTORY_DAYS), to, endOfWeek(to)),
       listGoals(userId).catch(() => [] as Goal[]),
     ])
-      .then(([loadedHabits, loadedChecks, loadedSkips, loadedGoals]) => {
+      .then(([loaded, loadedGoals]) => {
         if (!active) return
         setLoadError(null)
-        setHabits(loadedHabits)
-        setChecks(loadedChecks)
-        setSkips(loadedSkips)
+        setHabits(loaded.habits)
+        setChecks(loaded.checks)
+        setSkips(loaded.skips)
         setGoals(loadedGoals)
       })
       .catch((err: unknown) => {

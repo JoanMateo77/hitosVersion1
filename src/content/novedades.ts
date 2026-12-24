@@ -8,6 +8,15 @@ import type { Novedad } from '@/domain/novedades'
  */
 export const NOVEDADES: Novedad[] = [
   {
+    id: '2026-12-25',
+    titulo: 'Hoy separa lo que se quedó atrás',
+    items: [
+      'Lo que ya pasó de su hora sale en "Pendiente de antes" y "Más tarde hoy" muestra solo lo que falta.',
+      'En la Agenda del computador, las tareas sin día de la semana se leen completas y se reparten con un toque.',
+      'Si tus hábitos no cargan por la conexión, la app te avisa y te deja reintentar.',
+    ],
+  },
+  {
     id: '2026-12-24',
     titulo: 'Notas a pantalla completa y nada que perder',
     items: [
