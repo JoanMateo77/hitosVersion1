@@ -445,9 +445,10 @@
   color: var(--action-text);
   font-weight: 600;
 }
-/* El contenido del detalle deja aire para que el botón no tape lo último. */
+/* El contenido del detalle deja aire para que el botón no tape lo último:
+   su alto más la distancia a la que flota, área segura incluida. */
 .screen--with-fab {
-  padding-bottom: calc(var(--s12) + 56px);
+  padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--s4) + 56px + var(--s4));
 }
 @media (min-width: 1024px) {
   .coach-btn--fab,
