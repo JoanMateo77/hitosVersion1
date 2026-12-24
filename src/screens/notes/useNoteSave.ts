@@ -4,7 +4,7 @@ import { useToast } from '@/app/toast'
 import type { Note, NoteItem } from '@/lib/types'
 import { createNote, deleteNote, updateNote } from '@/services/notes'
 import { isBlankNote } from '@/domain/notes'
-import { clearNoteDraft, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { clearNoteDraft, draftMatches, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
 export interface Written {
@@ -70,16 +70,16 @@ export function useNoteSave({
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   /** true: ya se guardó al salir, o una acción dejó todo listo (no volver a guardar). */
   const doneRef = useRef(false)
-  /**
-   * Hay un borrador en sessionStorage de esta hoja (rescatado al abrir o escrito
-   * por un guardado que falló): el primer guardado que funcione lo borra, para
-   * que no vuelva a aparecer ni pise lo que ya quedó en la base.
-   */
-  const draftPending = useRef(recovered)
+  // Dónde está el borrador de esta hoja: el primer guardado que funcione lo borra,
+  // para que no reaparezca ni pise lo que ya quedó en la base.
+  const draftPending = useRef<Pick<NoteDraft, 'noteId' | 'goalId'> | null>(
+    recovered ? { noteId: note?.id ?? null, goalId: newGoalId } : null,
+  )
   function clearDraft() {
-    if (!draftPending.current) return
-    draftPending.current = false
-    clearNoteDraft()
+    const pending = draftPending.current
+    if (!pending) return
+    draftPending.current = null
+    clearNoteDraft(pending.noteId, pending.goalId)
   }
   const createdHere = note === null
 
@@ -104,9 +104,11 @@ export function useNoteSave({
         clearDraft()
         return null
       }
-      if (current !== null && (sameContent(current, content) || (keepBlank && blank && createdHere))) {
+      if (current !== null && sameContent(current, content)) {
+        clearDraft()
         return current
       }
+      if (current !== null && keepBlank && blank && createdHere) return current
       setStatus('saving')
       const result = current === null
         ? await createNote(userId, { ...content, goalId: newGoalId })
@@ -124,13 +126,23 @@ export function useNoteSave({
     return { noteId: savedRef.current?.id ?? null, goalId: newGoalId, ...text }
   }
 
+  /** Devuelve false si el navegador no dejó guardar el borrador. */
+  function rescue(text: Written): boolean {
+    const draft = draftOf(text)
+    if (!saveNoteDraft(draft)) return false
+    const pending = draftPending.current
+    // Una nota nueva que ya se creó deja atrás el borrador de "nota nueva".
+    if (pending && !draftMatches(draft, pending.noteId, pending.goalId)) clearDraft()
+    draftPending.current = { noteId: draft.noteId, goalId: draft.goalId }
+    return true
+  }
+
   /** Guardado que no espera nadie: si falla, rescata lo escrito. */
-  function persist(text: Written, keepBlank: boolean, onFail?: () => void) {
+  function persist(text: Written, keepBlank: boolean, onFail?: (rescued: boolean) => void) {
     ensureSaved(text, keepBlank).catch(() => {
       setStatus('error')
-      saveNoteDraft(draftOf(text))
-      draftPending.current = true
-      onFail?.()
+      const rescued = rescue(text)
+      onFail?.(rescued)
     })
   }
 
@@ -182,8 +194,13 @@ export function useNoteSave({
       clearDraft()
       return
     }
-    persist(text, false, () =>
-      toast('No pudimos guardar la nota. La recuperamos al abrirla de nuevo.', 'warning'),
+    persist(text, false, (rescued) =>
+      toast(
+        rescued
+          ? 'No pudimos guardar la nota. La recuperamos al abrirla de nuevo.'
+          : 'No pudimos guardar la nota y este navegador no permite conservar una copia.',
+        'warning',
+      ),
     )
   }
 

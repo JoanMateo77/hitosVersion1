@@ -24,7 +24,7 @@ import {
   type EditItem,
   type RemovedItem,
 } from '@/domain/noteItems'
-import { draftMatches, loadNoteDraft } from '@/lib/noteDraft'
+import { loadNoteDraft } from '@/lib/noteDraft'
 import { seedWizardDraft } from '@/lib/wizardDraft'
 import { todayISO } from '@/lib/date'
 import { Sheet } from '@/components/Sheet'
@@ -79,10 +79,7 @@ export function NoteSheet({
   const navigate = useNavigate()
 
   // Si un guardado anterior de ESTA nota falló, se retoma lo que quedó escrito.
-  const [recovered] = useState(() => {
-    const draft = loadNoteDraft()
-    return draft && draftMatches(draft, note?.id ?? null, newGoalId) ? draft : null
-  })
+  const [recovered] = useState(() => loadNoteDraft(note?.id ?? null, newGoalId))
   const [title, setTitle] = useState(recovered?.title ?? note?.title ?? '')
   const [body, setBody] = useState(recovered?.body ?? note?.body ?? '')
   const [items, setItems] = useState<EditItem[] | null>(() => {

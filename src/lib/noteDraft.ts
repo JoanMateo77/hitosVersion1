@@ -1,7 +1,10 @@
 import type { NoteItem } from '@/lib/types'
 
-/** Clave del borrador de una nota que no se pudo guardar al cerrar la hoja. */
+/** Clave de los borradores de notas que no se pudieron guardar. */
 export const NOTE_DRAFT_KEY = 'logralo.note-draft-v1'
+
+/** Tope de borradores guardados a la vez; al pasarlo sale el más antiguo. */
+export const MAX_NOTE_DRAFTS = 20
 
 /** Lo escrito en una nota cuyo guardado falló (noteId null = nota nueva). */
 export interface NoteDraft {
@@ -24,26 +27,33 @@ function isItem(value: unknown): value is NoteItem {
 
 const isNullableString = (v: unknown): v is string | null => v === null || typeof v === 'string'
 
-/** Lee un borrador validando campo por campo; cualquier cosa rara → null. */
-export function parseNoteDraft(raw: string | null): NoteDraft | null {
+/** Valida un borrador campo por campo; cualquier cosa rara → null. */
+function readDraft(value: unknown): NoteDraft | null {
+  if (value == null || typeof value !== 'object') return null
+  const d = value as Record<string, unknown>
+  if (!isNullableString(d.noteId) || !isNullableString(d.goalId)) return null
+  if (typeof d.title !== 'string' || typeof d.body !== 'string') return null
+  if (d.items !== null && !Array.isArray(d.items)) return null
+  return {
+    noteId: d.noteId,
+    goalId: d.goalId,
+    title: d.title,
+    body: d.body,
+    items: Array.isArray(d.items) ? d.items.filter(isItem) : null,
+  }
+}
+
+function parseJson(raw: string | null): unknown {
   if (raw === null) return null
   try {
-    const parsed: unknown = JSON.parse(raw)
-    if (parsed == null || typeof parsed !== 'object') return null
-    const d = parsed as Record<string, unknown>
-    if (!isNullableString(d.noteId) || !isNullableString(d.goalId)) return null
-    if (typeof d.title !== 'string' || typeof d.body !== 'string') return null
-    if (d.items !== null && !Array.isArray(d.items)) return null
-    return {
-      noteId: d.noteId,
-      goalId: d.goalId,
-      title: d.title,
-      body: d.body,
-      items: Array.isArray(d.items) ? d.items.filter(isItem) : null,
-    }
+    return JSON.parse(raw)
   } catch {
     return null
   }
+}
+
+export function parseNoteDraft(raw: string | null): NoteDraft | null {
+  return readDraft(parseJson(raw))
 }
 
 /**
@@ -60,27 +70,38 @@ export function draftMatches(
   return noteId === null && draft.goalId === newGoalId
 }
 
-/* Sin sessionStorage (modo privado estricto) no hay rescate: el toast ya avisó. */
-export function saveNoteDraft(draft: NoteDraft): void {
+/** Del más antiguo al más reciente. Un objeto suelto es el formato anterior (un solo borrador). */
+function readAll(): NoteDraft[] {
   try {
-    sessionStorage.setItem(NOTE_DRAFT_KEY, serializeNoteDraft(draft))
+    const parsed = parseJson(sessionStorage.getItem(NOTE_DRAFT_KEY))
+    const list: unknown[] = Array.isArray(parsed) ? parsed : [parsed]
+    return list.map(readDraft).filter((d) => d !== null)
   } catch {
-    /* ignore */
+    return []
   }
 }
 
-export function loadNoteDraft(): NoteDraft | null {
+/** Devuelve false si el navegador no dejó escribir (modo privado estricto, sin espacio). */
+function writeAll(drafts: NoteDraft[]): boolean {
   try {
-    return parseNoteDraft(sessionStorage.getItem(NOTE_DRAFT_KEY))
+    if (drafts.length === 0) sessionStorage.removeItem(NOTE_DRAFT_KEY)
+    else sessionStorage.setItem(NOTE_DRAFT_KEY, JSON.stringify(drafts))
+    return true
   } catch {
-    return null
+    return false
   }
 }
 
-export function clearNoteDraft(): void {
-  try {
-    sessionStorage.removeItem(NOTE_DRAFT_KEY)
-  } catch {
-    /* ignore */
-  }
+/** Guarda o reemplaza el borrador de esa nota (o de ese destino, si es nueva). */
+export function saveNoteDraft(draft: NoteDraft): boolean {
+  const others = readAll().filter((d) => !draftMatches(d, draft.noteId, draft.goalId))
+  return writeAll([...others, draft].slice(-MAX_NOTE_DRAFTS))
+}
+
+export function loadNoteDraft(noteId: string | null, newGoalId: string | null): NoteDraft | null {
+  return readAll().find((d) => draftMatches(d, noteId, newGoalId)) ?? null
+}
+
+export function clearNoteDraft(noteId: string | null, newGoalId: string | null): void {
+  writeAll(readAll().filter((d) => !draftMatches(d, noteId, newGoalId)))
 }

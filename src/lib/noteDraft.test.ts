@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import { draftMatches, parseNoteDraft, serializeNoteDraft, type NoteDraft } from './noteDraft'
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  MAX_NOTE_DRAFTS,
+  NOTE_DRAFT_KEY,
+  clearNoteDraft,
+  draftMatches,
+  loadNoteDraft,
+  parseNoteDraft,
+  saveNoteDraft,
+  serializeNoteDraft,
+  type NoteDraft,
+} from './noteDraft'
 
 const draft: NoteDraft = {
   noteId: 'n1',
@@ -50,5 +61,46 @@ describe('draftMatches', () => {
     expect(draftMatches(fromInbox, null, null)).toBe(true)
     expect(draftMatches(fromInbox, null, 'g1')).toBe(false)
     expect(draftMatches(fromInbox, 'n1', null)).toBe(false)
+  })
+})
+
+const written = (noteId: string | null, body: string, goalId: string | null = null): NoteDraft => ({
+  noteId,
+  goalId,
+  title: '',
+  body,
+  items: null,
+})
+
+describe('borradores guardados', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('uno por nota y uno por destino de nota nueva; descartar uno deja los demás', () => {
+    saveNoteDraft(written('n1', 'primera'))
+    saveNoteDraft(written('n2', 'segunda'))
+    saveNoteDraft(written(null, 'bandeja'))
+    saveNoteDraft(written(null, 'de la meta', 'g1'))
+    saveNoteDraft(written('n1', 'primera, corregida'))
+
+    expect(loadNoteDraft('n1', null)?.body).toBe('primera, corregida')
+    clearNoteDraft('n1', null)
+    expect(loadNoteDraft('n1', null)).toBeNull()
+    expect(loadNoteDraft('n2', null)?.body).toBe('segunda')
+    expect(loadNoteDraft(null, null)?.body).toBe('bandeja')
+    expect(loadNoteDraft(null, 'g1')?.body).toBe('de la meta')
+  })
+
+  it('lee el borrador del formato anterior y lo conserva al guardar otro', () => {
+    sessionStorage.setItem(NOTE_DRAFT_KEY, serializeNoteDraft(written('n1', 'de antes')))
+    expect(loadNoteDraft('n1', null)?.body).toBe('de antes')
+    saveNoteDraft(written('n2', 'nuevo'))
+    expect(loadNoteDraft('n1', null)?.body).toBe('de antes')
+  })
+
+  it('al pasar el tope sale el más antiguo, nunca el recién escrito', () => {
+    for (let i = 0; i <= MAX_NOTE_DRAFTS; i++) saveNoteDraft(written(`n${i}`, `texto ${i}`))
+    expect(loadNoteDraft('n0', null)).toBeNull()
+    expect(loadNoteDraft('n1', null)?.body).toBe('texto 1')
+    expect(loadNoteDraft(`n${MAX_NOTE_DRAFTS}`, null)?.body).toBe(`texto ${MAX_NOTE_DRAFTS}`)
   })
 })

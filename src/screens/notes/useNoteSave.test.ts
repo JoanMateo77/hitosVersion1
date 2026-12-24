@@ -150,7 +150,7 @@ describe('sin conexión', () => {
     sheet.rerender({ written: text('en el metro', 'Idea') })
     await wait(AUTOSAVE_MS)
     expect(sheet.result.current.status).toBe('error')
-    expect(loadNoteDraft()).toMatchObject({ noteId: null, title: 'Idea', body: 'en el metro' })
+    expect(loadNoteDraft(null, null)).toMatchObject({ noteId: null, title: 'Idea', body: 'en el metro' })
 
     db.fail(null)
     sheet.rerender({ written: text('en el metro, parada 3', 'Idea') })
@@ -166,7 +166,7 @@ describe('sin conexión', () => {
     sheet.rerender({ written: text('cambio sin red') })
     act(() => sheet.result.current.leave())
     await wait()
-    expect(loadNoteDraft()).toMatchObject({ noteId: 'n1', body: 'cambio sin red' })
+    expect(loadNoteDraft('n1', null)).toMatchObject({ noteId: 'n1', body: 'cambio sin red' })
     expect(toastText()).toContain('No pudimos guardar la nota')
     view.unmount()
   })
@@ -176,11 +176,10 @@ describe('sin conexión', () => {
     const sheet = open()
     sheet.rerender({ written: text('segunda') })
     await wait(AUTOSAVE_MS)
-    expect(loadNoteDraft()).toMatchObject({ noteId: 'otra', body: 'pendiente' })
+    expect(loadNoteDraft('otra', null)).toMatchObject({ noteId: 'otra', body: 'pendiente' })
   })
 
-  // BUG: el rescate tiene una sola casilla (lib/noteDraft.ts:64); quitar `.fails` al arreglarlo.
-  it.fails('dos notas que fallan sin red conservan las dos', async () => {
+  it('dos notas que fallan sin red conservan las dos', async () => {
     const note = await seedNote('viejo')
     db.fail(OFFLINE)
     const first = open({ note })
@@ -192,5 +191,33 @@ describe('sin conexión', () => {
     second.unmount()
     await wait()
     expect(sessionStorage.getItem(NOTE_DRAFT_KEY)).toContain('cambio en la primera')
+  })
+
+  it('volver al texto ya guardado descarta el rescate que quedó obsoleto', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    db.fail(OFFLINE)
+    sheet.rerender({ written: text('cambio') })
+    await wait(AUTOSAVE_MS)
+    sheet.rerender({ written: text('viejo') })
+    sheet.unmount()
+    await wait()
+    expect(loadNoteDraft('n1', null)).toBeNull()
+  })
+
+  it('si tampoco se puede rescatar, el aviso no promete recuperar la nota', async () => {
+    const full = () => {
+      throw new Error('QuotaExceededError')
+    }
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: full, removeItem: () => {} })
+    const sheet = open()
+    const view = renderHook(() => null, { wrapper: AppProviders })
+    db.fail(OFFLINE)
+    sheet.rerender({ written: text('sin sitio') })
+    act(() => sheet.result.current.leave())
+    await wait()
+    expect(toastText()).toContain('No pudimos guardar la nota')
+    expect(toastText()).not.toContain('recuperamos')
+    vi.unstubAllGlobals()
+    view.unmount()
   })
 })
