@@ -5,6 +5,7 @@ import type { Note, NoteItem } from '@/lib/types'
 import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
 import { isBlankNote } from '@/domain/notes'
 import { clearNoteDraft, findNoteDraft, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { linkNoteLine, openNoteLine } from '@/lib/noteSaves'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
 export interface Written {
@@ -51,7 +52,7 @@ export function isOutdatedDraft(draft: NoteDraft, note: Note): boolean {
  * - al pasar la app a segundo plano (el sistema puede cerrarla);
  * - al salir de la hoja por cualquier vía (cierre animado, atrás, cambio de ruta).
  *
- * Los guardados van en fila: dos seguidos nunca crean la nota dos veces. Antes de
+ * Los guardados van en fila, una por nota: dos seguidos nunca la crean dos veces. Antes de
  * enviar, lo escrito queda en sessionStorage hasta que la base lo confirma. Una nota
  * creada aquí que termina vacía se elimina al salir (como si no hubiera existido).
  */
@@ -81,21 +82,19 @@ export function useNoteSave({
   const { toast } = useToast()
   const [saved, setSaved] = useState<Note | null>(note)
   const [status, setStatus] = useState<SaveStatus>('idle')
-  const savedRef = useRef<Note | null>(note)
-  const queue = useRef<Promise<unknown>>(Promise.resolve())
   /** true: ya se guardó al salir, o una acción dejó todo listo (no volver a guardar). */
   const doneRef = useRef(false)
   const [draftId] = useState(() => (recovered ? recoveredId : newDraftId()))
+  const [line] = useState(() => openNoteLine(note?.id ?? draftId ?? newDraftId(), note))
   /** true: esta hoja tiene un borrador suyo que limpiar. */
   const ownsDraft = useRef(recovered)
   /** false: el navegador no dejó escribir el último borrador. */
   const draftStored = useRef(true)
   const onWire = useRef<NoteDraft['sent']>(undefined)
-  const inFlight = useRef(0)
 
   /** Dónde puede estar el borrador: el de la nota y, si nació aquí, el de "nota nueva". */
   function draftSlots() {
-    const id = savedRef.current?.id
+    const id = line.saved?.id
     const slots = id ? [{ noteId: id as string | null, goalId: newGoalId, draftId }] : []
     if (note === null) slots.push({ noteId: null, goalId: newGoalId, draftId })
     return slots
@@ -115,13 +114,14 @@ export function useNoteSave({
   const createdHere = note === null
 
   function remember(next: Note) {
-    savedRef.current = next
+    line.saved = next
+    linkNoteLine(next.id, line)
     setSaved(next)
     onChange(next)
   }
 
   function draftOf(text: Written): NoteDraft {
-    const base = savedRef.current
+    const base = line.saved
     const goalId = base ? base.goalId : newGoalId
     return { userId, noteId: base?.id ?? null, goalId, draftId, baseUpdatedAt: base?.updatedAt, sent: onWire.current, ...text }
   }
@@ -155,19 +155,19 @@ export function useNoteSave({
   function ensureSaved(text: Written = written, keepBlank = false): Promise<Note | null> {
     const content = cleanContent(text)
     const blank = isBlankNote(content)
-    const known = savedRef.current
+    const known = line.saved
     // Se decide antes de encolar: con la red colgada la fila puede no avanzar nunca.
     if (blank && createdHere) {
       // Borrar todo el texto rescatado también es descartarlo.
       if (known === null) clearDraft()
-    } else if (inFlight.current === 0 && known !== null && sameContent(known, content)) {
+    } else if (line.pending === 0 && known !== null && sameContent(known, content)) {
       clearDraft()
     } else {
       writeDraft(text)
     }
-    inFlight.current++
-    const run = queue.current.then(async () => {
-      const before = savedRef.current
+    line.pending++
+    const run = line.queue.then(async () => {
+      const before = line.saved
       if (before === null && blank) return null
       if (before !== null && sameContent(before, content)) {
         settleDraft(before, before)
@@ -188,11 +188,11 @@ export function useNoteSave({
       settleDraft(result, before)
       return result
     })
-    queue.current = run
+    line.queue = run
       .catch(() => undefined)
       .finally(() => {
         onWire.current = undefined
-        inFlight.current--
+        line.pending--
       })
     return run
   }
@@ -204,7 +204,7 @@ export function useNoteSave({
       setStatus('error')
       const gone = err instanceof NoteGoneError
       // Fuera de la lista, la pantalla ofrece el borrador como nota nueva.
-      if (gone && savedRef.current) onRemove(savedRef.current.id)
+      if (gone && line.saved) onRemove(line.saved.id)
       onFail?.(draftStored.current, gone)
     })
   }
@@ -248,10 +248,11 @@ export function useNoteSave({
     const blank = isBlankNote(cleanContent(text))
     if (createdHere && blank) {
       // Se guardó sola mientras tenía texto y después se vació: se elimina.
-      void queue.current.then(async () => {
-        const current = savedRef.current
+      void line.queue.then(async () => {
+        const current = line.saved
         if (current === null) return
         await deleteNote(current.id)
+        line.saved = null
         onRemove(current.id)
       }).catch(() => undefined)
       clearDraft()

@@ -4,6 +4,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Note } from '@/lib/types'
 import { NOTE_DRAFT_KEY, loadNoteDraft, saveNoteDraft } from '@/lib/noteDraft'
+import type { SessionValue } from '@/app/session'
 import { AppProviders, toastText } from '@/test/providers'
 import { OFFLINE } from '@/test/fakeDb'
 import { listNotes } from '@/services/notes'
@@ -22,12 +23,27 @@ function open({
   recovered = false,
   draftId = undefined as string | undefined,
   wrapper = AppProviders,
+  useSave = useNoteSave,
 } = {}) {
   return renderHook(
     (props: { written: Written }) =>
-      useNoteSave({ note, newGoalId: null, recovered, draftId, written: props.written, onChange, onRemove }),
+      useSave({ note, newGoalId: null, recovered, draftId, written: props.written, onChange, onRemove }),
     { initialProps: { written }, wrapper },
   )
+}
+
+/** Como recargar la página: módulos nuevos, sin nada en camino; sessionStorage y la base siguen. */
+async function reload() {
+  vi.resetModules()
+  const [hook, { SessionProvider }, { ToastProvider }] = await Promise.all([
+    import('./useNoteSave'),
+    import('@/app/session'),
+    import('@/app/toast'),
+  ])
+  const session = { userId: 'user-a' } as SessionValue
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(SessionProvider, { value: session }, createElement(ToastProvider, null, children))
+  return { useSave: hook.useNoteSave, wrapper }
 }
 
 const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -341,6 +357,30 @@ describe('con la red colgada', () => {
     expect(isOutdatedDraft(draft()!, (await listNotesNow())[0])).toBe(false)
   })
 
+  /** Cierra la hoja con «uno» en camino y reabre la nota, que recupera ese texto. */
+  async function reopenWhileSending() {
+    const note = await seedNote('viejo')
+    const sheet = open({ note })
+    const first = db.hold()
+    sheet.rerender({ written: text('uno') })
+    sheet.unmount()
+    await wait()
+    return { first, again: open({ note, written: text('uno'), recovered: true }) }
+  }
+
+  it.each(['uno dos', 'viejo'])('al reabrir, el guardado anterior no pisa lo último escrito (%s)', async (last) => {
+    const { first, again } = await reopenWhileSending()
+    const second = db.hold()
+    await type(again, last)
+    // La respuesta del segundo llega antes que la del primero, si es que salió.
+    second()
+    await wait()
+    first()
+    await wait()
+    expect(bodies()).toEqual([last])
+    expect(draft()).toBeNull()
+  })
+
   it('reabrir una nota nueva cuya creación sí llegó no la duplica', async () => {
     const sheet = open()
     db.hold()
@@ -349,7 +389,7 @@ describe('con la red colgada', () => {
     db.seed('notes', { id: left.draftId, user_id: 'user-a', title: null, body: 'idea', items: null })
 
     db.hold()()
-    const again = open({ written: text(left.body), recovered: true, draftId: left.draftId })
+    const again = open({ written: text(left.body), recovered: true, draftId: left.draftId, ...(await reload()) })
     again.unmount()
     await wait()
     expect(bodies()).toEqual(['idea'])

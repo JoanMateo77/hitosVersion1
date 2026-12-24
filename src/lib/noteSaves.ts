@@ -1,0 +1,45 @@
+import type { Note } from '@/lib/types'
+
+/** Guardados de una nota en esta pestaña; los comparten todas las hojas que la abran. */
+export interface NoteLine {
+  queue: Promise<unknown>
+  /** Envíos sin respuesta, contando los que esperan turno. */
+  pending: number
+  /** La última versión que se sabe en la base; null = aún no se ha creado. */
+  saved: Note | null
+}
+
+/** Tope de notas recordadas; las que tienen envíos pendientes no se sueltan. */
+export const MAX_NOTE_LINES = 50
+
+const lines = new Map<string, NoteLine>()
+let owner: string | null = null
+
+/** La cuenta puede cambiar sin recargar: nada de la anterior sigue aquí. */
+export function claimNoteSaves(userId: string | null): void {
+  if (userId === owner) return
+  lines.clear()
+  owner = userId
+}
+
+/** Otra clave para la misma nota: la nueva se conoce por su draftId hasta que la base le da id. */
+export function linkNoteLine(id: string, line: NoteLine): void {
+  lines.delete(id)
+  lines.set(id, line)
+  for (const [key, other] of lines) {
+    if (lines.size <= MAX_NOTE_LINES) break
+    if (other.pending === 0) lines.delete(key)
+  }
+}
+
+/** `note` es la versión que la pantalla acaba de leer: manda si no hay nada en camino. */
+export function openNoteLine(id: string, note: Note | null): NoteLine {
+  const line = lines.get(id) ?? { queue: Promise.resolve(), pending: 0, saved: note }
+  if (line.pending === 0) line.saved = note
+  linkNoteLine(id, line)
+  return line
+}
+
+export function isSendingNote(id: string | undefined): boolean {
+  return id !== undefined && (lines.get(id)?.pending ?? 0) > 0
+}
