@@ -8,6 +8,15 @@ import type { Novedad } from '@/domain/novedades'
  */
 export const NOVEDADES: Novedad[] = [
   {
+    id: '2026-12-23',
+    titulo: 'Tareas de la semana, también desde la Agenda',
+    items: [
+      'Anota lo que debe salir esta semana sin decidir el día: desde Hoy o con "Agregar" en la Agenda.',
+      'Escribe "Llamar al banco 30 min viernes" y la app reconoce el tiempo y el plazo.',
+      'Si falla la conexión al guardar una tarea, tu texto sigue ahí para reintentar.',
+    ],
+  },
+  {
     id: '2026-11-07',
     titulo: 'Organiza tu día con IA',
     items: [

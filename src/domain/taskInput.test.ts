@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseTaskInput } from '@/domain/taskInput'
+import { captureTarget, parseTaskInput } from '@/domain/taskInput'
 
 // 2026-12-01 = martes
 const TODAY = '2026-12-01'
@@ -72,5 +72,28 @@ describe('parseTaskInput', () => {
 
   it('texto sin nada reconocible queda igual, recortado', () => {
     expect(parseTaskInput('  Llamar a Ana  ', TODAY)).toEqual({ title: 'Llamar a Ana', durationMin: null, dueDate: null, tokens: [] })
+  })
+})
+
+describe('captureTarget', () => {
+  it('hoy: "Hoy" y "Esta semana"', () => {
+    const t = captureTarget(TODAY, TODAY)
+    expect(t.label).toEqual({ day: 'Hoy', week: 'Esta semana' })
+    expect(t.phrase).toEqual({ day: 'para hoy', week: 'para esta semana' })
+    expect(t.weekStart).toBe('2026-11-30')
+    expect(t.weekdayFrom).toBe(TODAY)
+  })
+
+  it('un día de otra semana se nombra y manda a esa semana', () => {
+    const t = captureTarget('2026-12-11', TODAY)
+    expect(t.label).toEqual({ day: 'Vie 11', week: 'Esa semana' })
+    expect(t.phrase.day).toBe('para el viernes, 11 de diciembre')
+    expect(t.weekStart).toBe('2026-12-07')
+  })
+
+  it('"viernes" es el de la semana para la que se anota; "mañana" sigue siendo mañana', () => {
+    const from = captureTarget('2026-12-07', TODAY).weekdayFrom
+    expect(parseTaskInput('Pagar viernes', TODAY, new Set(), from).dueDate).toBe('2026-12-11')
+    expect(parseTaskInput('Pagar mañana', TODAY, new Set(), from).dueDate).toBe('2026-12-02')
   })
 })

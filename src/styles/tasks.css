@@ -171,6 +171,29 @@
   padding: 8px 12px 8px 16px;
   min-height: 58px;
 }
+.today-later__add {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  padding: 2px;
+}
+/* Zona táctil de 44px sobre un ícono de 16. */
+.today-later__add::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
+.today-later__add:active {
+  color: var(--text);
+}
+
+.wk-empty .wk-leftovers__list {
+  white-space: normal;
+}
 .wk-empty__btn {
   flex: 1;
   display: flex;
@@ -293,6 +316,9 @@
   color: var(--text-faint);
   box-shadow: none;
 }
+.capture__error {
+  margin: 0;
+}
 .capture__read {
   margin: 0;
   font-size: 13px;
@@ -356,12 +382,13 @@
 }
 .wk-tray__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--s2);
   padding: 0 4px;
 }
 .wk-tray__load {
+  margin-left: auto;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;

@@ -523,26 +523,6 @@
   gap: var(--s2);
   padding-right: 4px;
 }
-.today-later__add {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  padding: 2px;
-}
-/* Zona táctil de 44px sobre un ícono de 16. */
-.today-later__add::after {
-  content: '';
-  position: absolute;
-  inset: -12px;
-}
-.today-later__add:active {
-  color: var(--text);
-}
-
 .today-list {
   list-style: none;
   margin: 0;

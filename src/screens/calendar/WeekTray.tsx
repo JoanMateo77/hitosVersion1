@@ -5,6 +5,7 @@ import { looseArea } from "@/domain/looseArea";
 import { formatDuration } from "@/domain/timeFormat";
 import { WEEKDAY_SHORT } from "@/domain/weekdays";
 import { formatWeekday } from "@/lib/date";
+import { IconPlus } from "@/components/icons";
 import { DragHandle, type DragHandleProps } from "@/screens/tasks/DragHandle";
 import "@/styles/tasks.css";
 
@@ -13,7 +14,8 @@ const PREVIEW = 3;
 
 /**
  * Bandeja "Sin día" de la vista de semana: las tareas anotadas para la semana,
- * cada una con los siete días a un toque. Los días pasados no se ofrecen.
+ * cada una con los siete días a un toque. Los días pasados no se ofrecen. Vacía
+ * se ve igual mientras se pueda anotar: es la entrada a las tareas de la semana.
  */
 export function WeekTray({
   tasks,
@@ -22,6 +24,7 @@ export function WeekTray({
   today,
   onAssign,
   onOpen,
+  onAdd,
   dragHandle,
 }: Readonly<{
   tasks: Task[];
@@ -30,10 +33,12 @@ export function WeekTray({
   today: string;
   onAssign: (task: Task, day: string) => void;
   onOpen: (task: Task) => void;
+  /** Ausente si la semana ya pasó o la base no admite tareas sin día. */
+  onAdd?: () => void;
   dragHandle?: (taskId: string) => DragHandleProps;
 }>) {
   const [expanded, setExpanded] = useState(false);
-  if (tasks.length === 0) return null;
+  if (tasks.length === 0 && !onAdd) return null;
   const visible = expanded ? tasks : tasks.slice(0, PREVIEW);
   const summary =
     load.estimatedMin > 0
@@ -42,10 +47,43 @@ export function WeekTray({
   return (
     <section className="wk-tray" aria-label="Tareas sin día" data-drop="week">
       <div className="wk-tray__head">
-        <span className="section-title">Sin día · {tasks.length}</span>
-        <span className="wk-tray__load">{summary}</span>
+        <span className="section-title">
+          {tasks.length > 0 ? `Sin día · ${tasks.length}` : "Sin día"}
+        </span>
+        {tasks.length > 0 && <span className="wk-tray__load">{summary}</span>}
+        {tasks.length > 0 && onAdd && (
+          <button
+            type="button"
+            className="today-later__add"
+            aria-label="Anotar una tarea para la semana"
+            onClick={onAdd}
+          >
+            <IconPlus size={16} />
+          </button>
+        )}
       </div>
       <ul className="wk-tray__list">
+        {tasks.length === 0 && onAdd && (
+          <li className="wk-empty">
+            <button
+              type="button"
+              className="wk-empty__btn"
+              onClick={onAdd}
+            >
+              <span className="wk-empty__plus" aria-hidden="true">
+                <IconPlus size={16} />
+              </span>
+              <span className="wk-row__text">
+                <span className="wk-row__title">
+                  Anota lo que debe salir {week.includes(today) ? "esta" : "esa"} semana
+                </span>
+                <span className="wk-leftovers__list">
+                  Sin decidir el día. Luego le pones uno con un toque.
+                </span>
+              </span>
+            </button>
+          </li>
+        )}
         {visible.map((t) => {
           const due = dueLabel(t, today);
           const urgent = ["today", "overdue"].includes(dueState(t, today));

@@ -366,10 +366,10 @@ describe('readback de la captura', () => {
     { kind: 'due' as const, label: 'jueves' },
   ] }
   it('dice cuándo, cuánto y el plazo', () => {
-    expect(readback(parsed, 'week')).toBe('Se anota para esta semana, 30 min, con plazo el jueves.')
+    expect(readback(parsed, 'para esta semana')).toBe('Se anota para esta semana, 30 min, con plazo el jueves.')
   })
   it('hoy y mañana van sin artículo', () => {
-    expect(readback({ ...parsed, tokens: [{ kind: 'due', label: 'mañana' }] }, 'today')).toBe(
+    expect(readback({ ...parsed, tokens: [{ kind: 'due', label: 'mañana' }] }, 'para hoy')).toBe(
       'Se anota para hoy, con plazo mañana.',
     )
   })

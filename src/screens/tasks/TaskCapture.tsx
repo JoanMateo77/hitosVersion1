@@ -1,8 +1,16 @@
 import { useMemo, useState, type SubmitEvent } from 'react'
-import { parseTaskInput, taskReadback, type CaptureScope, type ParsedTaskInput, type TaskTokenKind } from '@/domain/taskInput'
+import {
+  captureTarget,
+  parseTaskInput,
+  taskReadback,
+  type CaptureScope,
+  type ParsedTaskInput,
+  type TaskTokenKind,
+} from '@/domain/taskInput'
 import { Sheet } from '@/components/Sheet'
 import { IconArrowUp, IconClose } from '@/components/icons'
 import { focusOnMount } from '@/lib/focus'
+import { friendlyError } from '@/lib/errors'
 import { useSession } from '@/app/session'
 import { useEstimateHint } from '@/screens/tasks/useEstimateHint'
 import '@/styles/tasks.css'
@@ -10,39 +18,49 @@ import '@/styles/tasks.css'
 export type { CaptureScope }
 
 export interface CapturedTask extends ParsedTaskInput {
-  scope: CaptureScope
+  /** null = para la semana, sin día. */
+  planDate: string | null
+  weekStart: string
 }
 
 const TOKEN_NAME: Record<TaskTokenKind, string> = { duration: 'tiempo', due: 'plazo' }
 
 /**
  * Hoja para anotar una tarea escribiendo como se habla: "30 min" y "jueves" se
- * reconocen y se muestran como fichas que se pueden quitar.
+ * reconocen y se muestran como fichas que se pueden quitar. Si el guardado falla,
+ * sigue abierta con el texto para reintentar.
  */
 export function TaskCapture({
   today,
+  day = today,
   initialScope,
   weekAvailable,
   onSave,
   onClose,
 }: Readonly<{
   today: string
+  /** Día que se ofrece además de la semana. */
+  day?: string
   initialScope: CaptureScope
-  /** Sin la migración 0023 solo se puede anotar el título para hoy. */
+  /** Sin la migración 0023 solo se puede anotar el título para el día. */
   weekAvailable: boolean
-  onSave: (task: CapturedTask) => void
+  /** Si se rechaza, la hoja muestra el error; si no, quien la abrió la cierra. */
+  onSave: (task: CapturedTask) => Promise<void>
   onClose: () => void
 }>) {
   const [text, setText] = useState('')
-  const [scope, setScope] = useState<CaptureScope>(weekAvailable ? initialScope : 'today')
+  const [scope, setScope] = useState<CaptureScope>(weekAvailable ? initialScope : 'day')
   const [ignored, setIgnored] = useState<ReadonlySet<TaskTokenKind>>(new Set())
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const target = useMemo(() => captureTarget(day, today), [day, today])
 
   const parsed = useMemo<ParsedTaskInput>(
     () =>
       weekAvailable
-        ? parseTaskInput(text, today, ignored)
+        ? parseTaskInput(text, today, ignored, target.weekdayFrom)
         : { title: text.trim(), durationMin: null, dueDate: null, tokens: [] },
-    [text, today, ignored, weekAvailable],
+    [text, today, ignored, weekAvailable, target],
   )
   const canSave = parsed.title.length > 0
   const { userId } = useSession()
@@ -51,9 +69,20 @@ export function TaskCapture({
 
   function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!canSave) return
+    void save()
+  }
+
+  async function save() {
+    if (!canSave || saving) return
     if (showHint) estimate.markShown()
-    onSave({ ...parsed, scope })
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave({ ...parsed, planDate: scope === 'day' ? day : null, weekStart: target.weekStart })
+    } catch (err) {
+      setError(friendlyError(err, 'No se pudo guardar la tarea. Tu texto sigue aquí: inténtalo de nuevo.'))
+      setSaving(false)
+    }
   }
 
   return (
@@ -70,7 +99,7 @@ export function TaskCapture({
             ref={focusOnMount}
             className="capture__input"
             aria-label="Tarea"
-            placeholder={weekAvailable ? 'Ej.: Llamar al banco 30 min viernes' : 'Agrega algo para hoy…'}
+            placeholder={weekAvailable ? 'Ej.: Llamar al banco 30 min viernes' : `Agrega algo ${target.phrase.day}…`}
             value={text}
             onChange={(e) => {
               setText(e.target.value)
@@ -101,7 +130,7 @@ export function TaskCapture({
           <div className="capture__foot">
             {weekAvailable && (
               <div className="seg" role="radiogroup" aria-label="Cuándo">
-                {(['today', 'week'] as const).map((s) => (
+                {(['day', 'week'] as const).map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -110,18 +139,23 @@ export function TaskCapture({
                     className={`seg__btn${scope === s ? ' seg__btn--active' : ''}`}
                     onClick={() => setScope(s)}
                   >
-                    {s === 'today' ? 'Hoy' : 'Esta semana'}
+                    {target.label[s]}
                   </button>
                 ))}
               </div>
             )}
-            <button className="capture__send" type="submit" aria-label="Agregar tarea" disabled={!canSave}>
+            <button className="capture__send" type="submit" aria-label="Agregar tarea" disabled={!canSave || saving}>
               <IconArrowUp size={20} />
             </button>
           </div>
+          {error && (
+            <p className="alert alert--error capture__error" role="alert">
+              {error}
+            </p>
+          )}
           {canSave && (
             <p className="capture__read" aria-live="polite">
-              {taskReadback(parsed, scope)}
+              {taskReadback(parsed, target.phrase[scope])}
               {showHint && ` ${estimate.hint}`}
             </p>
           )}

@@ -68,6 +68,7 @@ import { useTaskDrag } from '@/screens/tasks/useTaskDrag'
 import { GapSheet } from '@/screens/calendar/GapSheet'
 import { TaskSheet } from '@/screens/tasks/TaskSheet'
 import { WeekTray } from '@/screens/calendar/WeekTray'
+import { TaskCapture, type CapturedTask, type CaptureScope } from '@/screens/tasks/TaskCapture'
 import { BlockEditSection, ScopeSave } from '@/screens/calendar/BlockEditSection'
 import { dueBlocksForDate } from '@/domain/sessions'
 import { applyScheduleChange, listScheduleForGoal, listScheduleForUser } from '@/services/schedule'
@@ -295,6 +296,8 @@ export function Calendar() {
   const [planning, setPlanning] = useState<string | null>(null)
   // Día para el que se abrió la hoja del "+".
   const [adding, setAdding] = useState<string | null>(null)
+  // Hoja de captura de una tarea: día de referencia y opción marcada al abrir.
+  const [capture, setCapture] = useState<{ day: string; scope: CaptureScope } | null>(null)
   // Hueco libre tocado con tareas de la semana que caben: se ofrecen antes del formulario.
   const [gapPick, setGapPick] = useState<{ day: string; startMin: number; endMin: number; suggestions: Task[] } | null>(null)
   // Reloj de la línea "Ahora": un tick por minuto alcanza.
@@ -907,6 +910,14 @@ export function Calendar() {
     else setGapPick({ day, startMin, endMin, suggestions })
   }
 
+  async function saveCaptured(c: CapturedTask) {
+    const created = await createTaskRow(userId, c)
+    setTasks((prev) => [...prev, created])
+    setCapture(null)
+    if (c.planDate) toast('Tarea anotada.', 'success')
+    else toast(c.weekStart === startOfWeek(today) ? 'Anotada para esta semana.' : 'Anotada para esa semana.', 'success')
+  }
+
   /** Pone una tarea de la semana en un día (y una hora, si viene de un hueco), con "Deshacer". */
   function placeTask(task: Task, day: string, startTime: string | null) {
     const patch = { planDate: day, startTime }
@@ -1153,6 +1164,11 @@ export function Calendar() {
             today={today}
             onAssign={assignTaskDay}
             onOpen={(t) => setOpenTaskId(t.id)}
+            onAdd={
+              weekTasksAvailable && week[6] >= today
+                ? () => setCapture({ day: week.includes(today) ? today : week[0], scope: 'week' })
+                : undefined
+            }
             dragHandle={taskDragHandle}
           />
           {week.map((day) => {
@@ -1371,6 +1387,14 @@ export function Calendar() {
         <AddSheet
           date={adding}
           canPlanSession={adding >= today && activeGoals.length > 0}
+          onTask={
+            adding >= today
+              ? () => {
+                  setAdding(null)
+                  setCapture({ day: adding, scope: view === 'week' ? 'week' : 'day' })
+                }
+              : undefined
+          }
           onEvent={() => {
             const day = adding
             setAdding(null)
@@ -1388,6 +1412,17 @@ export function Calendar() {
             setAdding(null)
             placeTask(t, day, null)
           }}
+        />
+      )}
+
+      {capture && (
+        <TaskCapture
+          today={today}
+          day={capture.day}
+          initialScope={capture.scope}
+          weekAvailable={weekTasksAvailable}
+          onSave={saveCaptured}
+          onClose={() => setCapture(null)}
         />
       )}
 
