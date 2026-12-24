@@ -15,6 +15,8 @@ export interface NoteDraft {
   title: string
   body: string
   items: NoteItem[] | null
+  /** updatedAt de la nota sobre la que se escribió; sin él no se sabe si cambió después. */
+  baseUpdatedAt?: string
 }
 
 export function serializeNoteDraft(draft: NoteDraft): string {
@@ -43,6 +45,7 @@ function readDraft(value: unknown): NoteDraft | null {
     title: d.title,
     body: d.body,
     items: Array.isArray(d.items) ? d.items.filter(isItem) : null,
+    baseUpdatedAt: typeof d.baseUpdatedAt === 'string' ? d.baseUpdatedAt : undefined,
   }
 }
 

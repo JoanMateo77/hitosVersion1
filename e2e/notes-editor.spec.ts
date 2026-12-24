@@ -3,7 +3,7 @@
  * deshacer y guardado automático. Supabase es falso (e2e/mock.ts).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { buildFixtures } from './fixtures/data'
+import { buildFixtures, USER } from './fixtures/data'
 import { mockSession, SESSION_STORAGE_KEY } from './fixtures/session'
 import { installMocks, newLog } from './mock'
 
@@ -465,5 +465,35 @@ test('a rescued draft of a new note is not saved just by opening the sheet', asy
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Nota' })).toHaveValue('texto rescatado')
   await page.waitForTimeout(1200)
   expect(writes.filter((w) => w.method === 'POST')).toHaveLength(0)
+  await page.close()
+})
+
+test('an unsaved draft of a note that changed afterwards waits for a choice', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } })
+  const writes = noteWrites(page)
+  const note = buildFixtures({ onboarded: true }).notes.find((n) => n.title === 'Ruta para el domingo')!
+  await page.addInitScript((draft) => sessionStorage.setItem('logralo.note-draft-v1', JSON.stringify([draft])), {
+    userId: USER.id,
+    noteId: note.id,
+    goalId: null,
+    title: 'Ruta para el domingo',
+    body: 'Cambiar a la ciclovía.',
+    items: null,
+    baseUpdatedAt: '2000-01-01T00:00:00+00:00',
+  })
+  await open(page, '/notas?vista=goals')
+  await page.getByText('Ruta para el domingo').click()
+
+  const dialog = page.getByRole('dialog')
+  const body = dialog.getByRole('textbox', { name: 'Nota' })
+  await expect(dialog.getByRole('region', { name: 'Texto sin guardar' })).toContainText('Cambiar a la ciclovía.')
+  await expect(body).toHaveValue(/dos vueltas son 6 km/)
+  await expect(body).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Fijada' })).toBeDisabled()
+
+  await dialog.getByRole('button', { name: 'Recuperar texto' }).click()
+  await expect(body).toBeEnabled()
+  await expect(body).toHaveValue('Cambiar a la ciclovía.')
+  await expect.poll(() => writes.filter((w) => w.method === 'PATCH').length).toBe(1)
   await page.close()
 })

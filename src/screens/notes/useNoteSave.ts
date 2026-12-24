@@ -37,6 +37,11 @@ function sameContent(note: Note, content: ReturnType<typeof cleanContent>): bool
   return note.title === content.title && note.body === content.body && itemsKey(note.items) === itemsKey(content.items)
 }
 
+/** ¿La nota cambió desde que se escribió el borrador? Retomarlo solo pisaría ese cambio. */
+export function isOutdatedDraft(draft: NoteDraft, note: Note): boolean {
+  return draft.baseUpdatedAt !== note.updatedAt && !sameContent(note, cleanContent(draft))
+}
+
 /**
  * Guardado de la hoja de una nota, por un solo camino:
  * - automático, AUTOSAVE_MS después de dejar de escribir;
@@ -51,6 +56,7 @@ export function useNoteSave({
   note,
   newGoalId,
   recovered,
+  locked = false,
   written,
   onChange,
   onRemove,
@@ -59,6 +65,8 @@ export function useNoteSave({
   newGoalId: string | null
   /** Hubo un borrador rescatado: se limpia en cuanto algo se guarde. */
   recovered: boolean
+  /** Hay un borrador esperando que la persona elija: nada lo guarda ni lo reemplaza. */
+  locked?: boolean
   written: Written
   onChange: (note: Note) => void
   onRemove: (id: string) => void
@@ -73,9 +81,12 @@ export function useNoteSave({
   const doneRef = useRef(false)
   // Dónde está el borrador de esta hoja: el primer guardado que funcione lo borra,
   // para que no reaparezca ni pise lo que ya quedó en la base.
-  const draftPending = useRef<Pick<NoteDraft, 'noteId' | 'goalId'> | null>(
-    recovered ? { noteId: note?.id ?? null, goalId: newGoalId } : null,
-  )
+  const slot = { noteId: note?.id ?? null, goalId: newGoalId }
+  const draftPending = useRef<Pick<NoteDraft, 'noteId' | 'goalId'> | null>(recovered ? slot : null)
+  /** La persona eligió recuperar el borrador: se limpia como cualquier otro rescate. */
+  function adoptDraft() {
+    draftPending.current = slot
+  }
   function clearDraft() {
     const pending = draftPending.current
     if (!pending) return
@@ -124,7 +135,8 @@ export function useNoteSave({
   }
 
   function draftOf(text: Written): NoteDraft {
-    return { userId, noteId: savedRef.current?.id ?? null, goalId: newGoalId, ...text }
+    const base = savedRef.current
+    return { userId, noteId: base?.id ?? null, goalId: newGoalId, baseUpdatedAt: base?.updatedAt, ...text }
   }
 
   /** Devuelve false si el navegador no dejó guardar el borrador. */
@@ -140,6 +152,7 @@ export function useNoteSave({
 
   /** Guardado que no espera nadie: si falla, rescata lo escrito. */
   function persist(text: Written, keepBlank: boolean, onFail?: (rescued: boolean) => void) {
+    if (locked) return
     ensureSaved(text, keepBlank).catch(() => {
       setStatus('error')
       const rescued = rescue(text)
@@ -231,5 +244,5 @@ export function useNoteSave({
     doneRef.current = skip
   }
 
-  return { saved, status, ensureSaved, remember, leave, skipLeave, clearDraft }
+  return { saved, status, ensureSaved, remember, leave, skipLeave, clearDraft, adoptDraft }
 }

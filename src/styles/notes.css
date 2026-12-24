@@ -548,6 +548,41 @@
   color: var(--danger-text);
 }
 
+/* Solo agrupa para poder bloquear: sus hijos siguen siendo los de la hoja. */
+.note-fieldset {
+  display: contents;
+}
+/* Bloqueada, la versión actual se sigue leyendo igual. */
+.note-fieldset:disabled :is(.note-title, .note-body, .note-items__text) {
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+  opacity: 1;
+}
+.note-unsaved {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.note-unsaved p {
+  margin: 0;
+}
+.note-unsaved__text {
+  max-height: 24dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-unsaved__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
 /* Sin caja: el texto va directo sobre la hoja, como en una app de notas. */
 .note-editor {
   flex: 1 1 auto;
