@@ -15,6 +15,8 @@ export interface NoteDraft {
   title: string
   body: string
   items: NoteItem[] | null
+  /** Distingue dos notas nuevas del mismo destino; los borradores anteriores no lo traen. */
+  draftId?: string
   /** updatedAt de la nota sobre la que se escribió; sin él no se sabe si cambió después. */
   baseUpdatedAt?: string
 }
@@ -45,6 +47,7 @@ function readDraft(value: unknown): NoteDraft | null {
     title: d.title,
     body: d.body,
     items: Array.isArray(d.items) ? d.items.filter(isItem) : null,
+    draftId: typeof d.draftId === 'string' ? d.draftId : undefined,
     baseUpdatedAt: typeof d.baseUpdatedAt === 'string' ? d.baseUpdatedAt : undefined,
   }
 }
@@ -105,9 +108,17 @@ const isDraftOf = (
   newGoalId: string | null,
 ) => d.userId === userId && draftMatches(d, noteId, newGoalId)
 
-/** Guarda o reemplaza el borrador de esa nota (o de ese destino, si es nueva). */
+type DraftSlot = Pick<NoteDraft, 'noteId' | 'goalId' | 'draftId'>
+
+/** ¿Ocupan el mismo lugar? Una nota existente, por su id; una nueva, además por el del borrador. */
+export function sameDraftSlot(a: DraftSlot, b: DraftSlot): boolean {
+  if (a.noteId !== null || b.noteId !== null) return a.noteId === b.noteId
+  return a.goalId === b.goalId && a.draftId === b.draftId
+}
+
+/** Guarda o reemplaza el borrador de esa nota (o el suyo, si es nueva). */
 export function saveNoteDraft(draft: NoteDraft): boolean {
-  const all = readAll().filter((d) => !isDraftOf(d, draft.userId, draft.noteId, draft.goalId))
+  const all = readAll().filter((d) => d.userId !== draft.userId || !sameDraftSlot(d, draft))
   all.push(draft)
   const mine = all.filter((d) => d.userId === draft.userId)
   const dropped = new Set(mine.slice(0, -MAX_NOTE_DRAFTS))
@@ -119,11 +130,13 @@ export function loadNoteDraft(
   noteId: string | null,
   newGoalId: string | null,
 ): NoteDraft | null {
-  return readAll().find((d) => isDraftOf(d, userId, noteId, newGoalId)) ?? null
+  // De una nota nueva puede haber varios: primero el más reciente.
+  return readAll().filter((d) => isDraftOf(d, userId, noteId, newGoalId)).at(-1) ?? null
 }
 
-export function clearNoteDraft(userId: string, noteId: string | null, newGoalId: string | null): void {
-  writeAll(readAll().filter((d) => !isDraftOf(d, userId, noteId, newGoalId)))
+export function clearNoteDraft(userId: string, noteId: string | null, newGoalId: string | null, draftId?: string): void {
+  const slot = { noteId, goalId: newGoalId, draftId }
+  writeAll(readAll().filter((d) => d.userId !== userId || !sameDraftSlot(d, slot)))
 }
 
 /** Los borradores del formato anterior pasan a la primera cuenta con sesión que los vea. */

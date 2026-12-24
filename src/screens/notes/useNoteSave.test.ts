@@ -20,11 +20,12 @@ function open({
   note = null as Note | null,
   written = text(note?.body ?? '', note?.title ?? ''),
   recovered = false,
+  draftId = undefined as string | undefined,
   wrapper = AppProviders,
 } = {}) {
   return renderHook(
     (props: { written: Written }) =>
-      useNoteSave({ note, newGoalId: null, recovered, written: props.written, onChange, onRemove }),
+      useNoteSave({ note, newGoalId: null, recovered, draftId, written: props.written, onChange, onRemove }),
     { initialProps: { written }, wrapper },
   )
 }
@@ -199,6 +200,26 @@ describe('sin conexión', () => {
     second.unmount()
     await wait()
     expect(sessionStorage.getItem(NOTE_DRAFT_KEY)).toContain('cambio en la primera')
+  })
+
+  it('dos notas nuevas del mismo destino que fallan a la vez se recuperan una tras otra', async () => {
+    db.fail(OFFLINE)
+    const first = open()
+    const second = open()
+    first.rerender({ written: text('primera idea') })
+    second.rerender({ written: text('segunda idea') })
+    await wait(AUTOSAVE_MS)
+    first.unmount()
+    second.unmount()
+    await wait()
+
+    const latest = loadNoteDraft('user-a', null, null)!
+    expect(latest.body).toBe('segunda idea')
+
+    db.fail(null)
+    open({ written: text(latest.body), recovered: true, draftId: latest.draftId }).unmount()
+    await wait()
+    expect(loadNoteDraft('user-a', null, null)?.body).toBe('primera idea')
   })
 
   it('volver al texto ya guardado descarta el rescate que quedó obsoleto', async () => {

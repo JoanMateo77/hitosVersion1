@@ -93,6 +93,18 @@ describe('borradores guardados', () => {
     expect(loadNoteDraft('u1', null, 'g1')?.body).toBe('de la meta')
   })
 
+  it('dos notas nuevas del mismo destino no se pisan: se recupera la última y cada una se borra sola', () => {
+    saveNoteDraft({ ...written(null, 'primera'), draftId: 'a' })
+    saveNoteDraft({ ...written(null, 'segunda'), draftId: 'b' })
+    saveNoteDraft({ ...written(null, 'segunda, corregida'), draftId: 'b' })
+
+    expect(loadNoteDraft('u1', null, null)?.body).toBe('segunda, corregida')
+    clearNoteDraft('u1', null, null, 'b')
+    expect(loadNoteDraft('u1', null, null)?.body).toBe('primera')
+    clearNoteDraft('u1', null, null, 'a')
+    expect(loadNoteDraft('u1', null, null)).toBeNull()
+  })
+
   it('lee el borrador del formato anterior y lo conserva al guardar otro', () => {
     const legacy: Partial<NoteDraft> = written('n1', 'de antes')
     delete legacy.userId

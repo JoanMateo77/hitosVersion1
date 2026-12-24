@@ -108,6 +108,7 @@ export function NoteSheet({
     note,
     newGoalId,
     recovered: recovered !== null,
+    draftId: recovered?.draftId,
     locked: held !== null,
     written,
     onChange,
