@@ -2133,7 +2133,8 @@ function EventEditor({
     initial?.notes ?? '',
     DAY_AREAS.includes(initial?.area as DayArea) ? initial?.area : null,
   ]
-  const { guard, prompt } = useDiscardGuard(!saving && current.some((value, i) => value !== original[i]))
+  const dirty = current.some((value, i) => value !== original[i])
+  const { guard, prompt } = useDiscardGuard(!saving && dirty)
   // Cerrar a propósito (✕, fondo, Escape, arrastre) tira el borrador: lo corre
   // la hoja cuando termina su animación de salida.
   function discardDraft() {
@@ -2141,8 +2142,10 @@ function EventEditor({
     onClose()
   }
 
+  // Sin cambios no hay borrador: abrir el editor no es escribir.
   useEffect(() => {
-    saveFormDraft(draftKey, { title, eventDate, allDay, startTime, endTime, goalId, notes, area })
+    if (dirty) saveFormDraft(draftKey, { title, eventDate, allDay, startTime, endTime, goalId, notes, area })
+    else clearFormDraft(draftKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, eventDate, allDay, startTime, endTime, goalId, notes, area])
 

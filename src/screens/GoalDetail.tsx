@@ -1342,10 +1342,6 @@ function GoalEditor({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    saveFormDraft(draftKey, { title, why, targetDate, area, criteria, color, coverOnCard })
-  }, [draftKey, title, why, targetDate, area, criteria, color, coverOnCard])
-
   function submit() {
     if (!title.trim()) return
     setSaving(true)
@@ -1376,6 +1372,12 @@ function GoalEditor({
     color !== goal.color ||
     coverOnCard !== goal.coverOnCard
   const { guard, prompt } = useDiscardGuard(dirty && !saving)
+
+  // Sin cambios no hay borrador: abrir el formulario no es escribir.
+  useEffect(() => {
+    if (dirty) saveFormDraft(draftKey, { title, why, targetDate, area, criteria, color, coverOnCard })
+    else clearFormDraft(draftKey)
+  }, [draftKey, dirty, title, why, targetDate, area, criteria, color, coverOnCard])
 
   function discard() {
     clearFormDraft(draftKey)
