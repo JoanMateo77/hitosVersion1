@@ -45,6 +45,7 @@ function withSubscriptionLock<T>(task: () => Promise<T>): Promise<T> {
 async function checkSubscription(reg: ServiceWorkerRegistration): Promise<'on' | 'off'> {
   const sub = await reg.pushManager.getSubscription()
   if (!sub) return 'off'
+  const user = await sessionUserId()
   // RLS solo devuelve filas propias: sin fila, estos avisos no son de esta cuenta. Sin respuesta no se sabe.
   const { data, error } = await supabase
     .from('push_subscriptions')
@@ -52,11 +53,15 @@ async function checkSubscription(reg: ServiceWorkerRegistration): Promise<'on' |
     .eq('endpoint', sub.endpoint)
     .maybeSingle()
   if (error || data) return 'on'
-  // Sin sesión la consulta va como anónimo y tampoco trae filas: eso no confirma que sean ajenos.
-  const { data: auth } = await supabase.auth.getSession()
-  if (!auth.session) return 'on'
+  // Sin sesión la consulta va como anónimo y tampoco trae filas: solo vale con la misma antes y después.
+  if (user === null || (await sessionUserId()) !== user) return 'on'
   await sub.unsubscribe().catch(() => false)
   return 'off'
+}
+
+async function sessionUserId(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession()
+  return data.session?.user.id ?? null
 }
 
 /** Pide permiso, suscribe el navegador y guarda la suscripción. */

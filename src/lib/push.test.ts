@@ -5,12 +5,12 @@ import { OFFLINE } from '@/test/fakeDb'
 const db = await vi.hoisted(async () => (await import('@/test/fakeDb')).createFakeDb())
 /** Lo que el servidor aún guardaba al cerrar la sesión: después ya no se puede borrar (RLS). */
 const atSignOut = vi.hoisted(() => ({ rows: -1 }))
-const signedIn = vi.hoisted(() => ({ value: true }))
+const signedIn = vi.hoisted(() => ({ value: 'user-a' as string | null }))
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     ...db.client,
     auth: {
-      getSession: async () => ({ data: { session: signedIn.value ? { user: {} } : null }, error: null }),
+      getSession: async () => ({ data: { session: signedIn.value ? { user: { id: signedIn.value } } : null }, error: null }),
       signOut: async () => {
         atSignOut.rows = db.rows('push_subscriptions').length
         return { error: null }
@@ -68,7 +68,7 @@ function fakeBrowser(permission: 'granted' | 'denied' = 'granted') {
 const saved = () => db.rows('push_subscriptions')
 
 beforeEach(() => {
-  signedIn.value = true
+  signedIn.value = 'user-a'
   db.reset()
   fakeBrowser()
 })
@@ -149,12 +149,28 @@ describe('recordatorios push', () => {
   it.each([
     ['sin respuesta del servidor', () => db.fail(OFFLINE)],
     ['con error del servidor', () => db.fail({ code: '500', message: 'boom' })],
-    ['sin sesión con la que preguntar', () => void (signedIn.value = false)],
+    ['sin sesión con la que preguntar', () => void (signedIn.value = null)],
   ])('%s no cancela la suscripción', async (_name, breakCheck) => {
     const browser = fakeBrowser()
     await leftByAnotherAccount()
     breakCheck()
     await getPushState()
+    expect(browser.subscribed()).toBe(true)
+  })
+
+  it.each([
+    ['se recupera mientras se pregunta', null, 'user-b'],
+    ['cambia de cuenta mientras se pregunta', 'user-a', 'user-b'],
+  ])('si la sesión %s, no cancela', async (_name, before, after) => {
+    const browser = fakeBrowser()
+    await leftByAnotherAccount()
+    signedIn.value = before
+    const release = db.hold()
+    const state = getPushState()
+    await new Promise((resolve) => setTimeout(resolve))
+    signedIn.value = after
+    release()
+    expect(await state).toBe('on')
     expect(browser.subscribed()).toBe(true)
   })
 
