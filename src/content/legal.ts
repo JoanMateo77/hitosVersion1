@@ -82,7 +82,7 @@ export const PRIVACY: LegalDocument = {
       title: 'Borrar tu cuenta',
       paragraphs: [
         'En Perfil, «Eliminar mi cuenta» borra de forma definitiva tu cuenta y los registros asociados en la base de datos: metas, sesiones, hábitos, tareas, agenda, notas, conversaciones y suscripciones de recordatorios.',
-        `Las fotos que subiste no se borran automáticamente con la cuenta. Antes de eliminarla puedes quitar las portadas desde cada meta; para borrar la foto de perfil o cualquier otra que quede, escribe a ${contactEmail}.`,
+        'También borra las fotos que subiste (perfil y portadas). Se borran primero: si alguna no se puede borrar, la cuenta no se elimina y puedes intentarlo de nuevo. Si las fotos se borran pero falla la eliminación de la cuenta, la cuenta sigue activa sin esas fotos. La foto de perfil puede seguir visible en cachés hasta por una hora.',
       ],
     },
     {
