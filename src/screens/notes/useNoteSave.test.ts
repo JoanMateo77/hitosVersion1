@@ -238,7 +238,7 @@ describe('sin conexión', () => {
     expect(loadNoteDraft('user-a', null, null)?.body).toBe('primera idea')
   })
 
-  it('volver al texto ya guardado descarta el rescate que quedó obsoleto', async () => {
+  it('tras un envío fallido, volver al texto anterior se conserva hasta confirmarlo', async () => {
     const sheet = open({ note: await seedNote('viejo') })
     db.fail(OFFLINE)
     sheet.rerender({ written: text('cambio') })
@@ -246,6 +246,27 @@ describe('sin conexión', () => {
     sheet.rerender({ written: text('viejo') })
     sheet.unmount()
     await wait()
+    expect(loadNoteDraft('user-a', 'n1', null)?.body).toBe('viejo')
+  })
+
+  it.each([
+    ['al guardar solo', async (sheet: ReturnType<typeof open>) => {
+      await wait(AUTOSAVE_MS)
+      sheet.unmount()
+    }],
+    ['al salir enseguida', async (sheet: ReturnType<typeof open>) => sheet.unmount()],
+  ])('si la respuesta se perdió pero llegó, volver al texto original se envía %s', async (_name, finish) => {
+    const sheet = open({ note: await seedNote('viejo') })
+    db.fail(OFFLINE)
+    sheet.rerender({ written: text('intermedio') })
+    await wait(AUTOSAVE_MS)
+    Object.assign(db.rows('notes')[0], { body: 'intermedio', updated_at: '2026-02-01T00:00:00Z' })
+
+    db.fail(null)
+    sheet.rerender({ written: text('viejo') })
+    await finish(sheet)
+    await wait()
+    expect(bodies()).toEqual(['viejo'])
     expect(loadNoteDraft('user-a', 'n1', null)).toBeNull()
   })
 

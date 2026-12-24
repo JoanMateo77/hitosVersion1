@@ -7,6 +7,8 @@ export interface NoteLine {
   pending: number
   /** La última versión que se sabe en la base; null = aún no se ha creado. */
   saved: Note | null
+  /** Un envío falló y pudo haber llegado: hasta el próximo éxito, `saved` no es seguro. */
+  doubtful?: boolean
 }
 
 /** Tope de notas recordadas; las que tienen envíos pendientes no se sueltan. */

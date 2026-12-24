@@ -177,7 +177,7 @@ export function useNoteSave({
     if (blank && createdHere) {
       // Borrar todo el texto rescatado también es descartarlo.
       if (known === null) clearDraft()
-    } else if (line.pending === 0 && known !== null && sameNoteText(known, content)) {
+    } else if (line.pending === 0 && !line.doubtful && known !== null && sameNoteText(known, content)) {
       clearDraft()
     } else {
       writeDraft(text)
@@ -186,7 +186,7 @@ export function useNoteSave({
     const run = line.queue.then(async () => {
       const before = line.saved
       if (before === null && blank) return null
-      if (before !== null && sameNoteText(before, content)) {
+      if (before !== null && !line.doubtful && sameNoteText(before, content)) {
         settleDraft(before, before)
         return before
       }
@@ -198,13 +198,16 @@ export function useNoteSave({
       const result = before === null
         ? await createNote(userId, { ...content, id, goalId: newGoalId })
         : await updateNote(before.id, content)
+      line.doubtful = false
       remember(result)
       setStatus('saved')
       settleDraft(result, before)
       return result
     })
     line.queue = run
-      .catch(() => undefined)
+      .catch(() => {
+        line.doubtful = true
+      })
       .finally(() => {
         line.pending--
       })
