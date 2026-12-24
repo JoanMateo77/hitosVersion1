@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { IconCheck } from '@/components/icons'
+import '@/styles/swipe.css'
 
 /**
  * Fila que se desliza, con la gramática de iOS:
@@ -18,7 +19,7 @@ import { IconCheck } from '@/components/icons'
  * El eje se decide con los primeros 8px de movimiento: si manda el vertical se
  * suelta el gesto y la pantalla scrollea normal (`touch-action: pan-y` hace lo
  * propio con el scroll nativo). Ninguna acción vive SOLO aquí: todas están
- * también en el detalle del hábito, porque un gesto no se puede descubrir ni
+ * también al abrir la fila, porque un gesto no se puede descubrir ni
  * usar con teclado.
  */
 
@@ -167,20 +168,20 @@ export function SwipeRow({
   }
 
   return (
-    <div className={`hab-swipe${dx === 0 ? ' is-resting' : ''}`} ref={rootRef}>
+    <div className={`swipe${dx === 0 ? ' is-resting' : ''}`} ref={rootRef}>
       {onComplete && (
-        <div className="hab-swipe__done" aria-hidden="true">
+        <div className="swipe__done" aria-hidden="true">
           <IconCheck size={22} />
           <span>Hecho</span>
         </div>
       )}
       {actions.length > 0 && (
-        <div className="hab-swipe__actions" aria-hidden={!open}>
+        <div className="swipe__actions" aria-hidden={!open}>
           {actions.map((action) => (
             <button
               key={action.key}
               type="button"
-              className={`hab-swipe__action${action.tone === 'danger' ? ' hab-swipe__action--danger' : ''}`}
+              className={`swipe__action${action.tone === 'danger' ? ' swipe__action--danger' : ''}`}
               tabIndex={open ? 0 : -1}
               onClick={() => {
                 onOpenChange(false)
@@ -194,8 +195,8 @@ export function SwipeRow({
         </div>
       )}
       <div
-        className={`hab-swipe__front${settling ? ' is-settling' : ''}`}
-        style={{ '--hab-dx': `${dx}px` } as CSSProperties}
+        className={`swipe__front${settling ? ' is-settling' : ''}`}
+        style={{ '--swipe-dx': `${dx}px` } as CSSProperties}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

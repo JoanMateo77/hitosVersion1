@@ -62,21 +62,6 @@
   --hab-lip: color-mix(in srgb, var(--hab-a) 62%, #000);
 }
 
-/* ---- Solo lectores de pantalla -------------------------------------------
-   Texto que existe para el lector de pantalla (legend de un fieldset, la
-   descripción de un anillo decorativo) pero no debe ocupar espacio visual. */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 /* ---- Azulejo del hábito -------------------------------------------------- */
 /* Respaldo por si llega un color desconocido (o ninguno): :where() lo deja con
    especificidad cero, así cualquier [data-color] de arriba gana. */
@@ -409,7 +394,7 @@
    se desliza, no en el <li>, para que acompañe a la fila en vez de quedarse
    flotando sobre las acciones reveladas. */
 .hab-list__item + .hab-list__item > .hab-row::before,
-.hab-list__item + .hab-list__item > .hab-swipe > .hab-swipe__front::before {
+.hab-list__item + .hab-list__item > .swipe > .swipe__front::before {
   content: '';
   position: absolute;
   top: 0;
@@ -598,75 +583,6 @@
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
-}
-
-/* ---- Deslizar ------------------------------------------------------------ */
-.hab-swipe {
-  position: relative;
-  overflow: hidden;
-  background: var(--surface);
-}
-/* Capa de fondo del gesto a la derecha: "✓ Hecho" sobre el verde pleno. */
-.hab-swipe__done {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 22px;
-  background: var(--state-ok);
-  color: var(--state-ok-ink);
-  font-size: 14px;
-  font-weight: 700;
-}
-/* Acciones reveladas al deslizar a la izquierda, ancladas a la derecha. */
-.hab-swipe__actions {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  justify-content: flex-end;
-}
-.hab-swipe__action {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 88px;
-  padding: 0;
-  border: 0;
-  background: var(--surface-3);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-}
-.hab-swipe__action--danger {
-  background: var(--danger);
-  color: var(--on-danger);
-}
-/* La fila en sí: se mueve con --hab-dx y descansa sobre el fondo de tarjeta. */
-.hab-swipe__front {
-  position: relative;
-  background: var(--surface);
-  touch-action: pan-y;
-  transform: translateX(var(--hab-dx, 0px));
-}
-/* En reposo las capas de debajo se ocultan: si no, el rojo/verde asoma por el
-   antialias de las esquinas redondeadas. Se ocultan con retraso igual al
-   asentamiento (la fila vuelve tapándolas) y reaparecen al instante al arrastrar. */
-.hab-swipe.is-resting > .hab-swipe__done,
-.hab-swipe.is-resting > .hab-swipe__actions {
-  visibility: hidden;
-  transition: visibility 0s linear var(--dur-state, 180ms);
-}
-.hab-swipe__front.is-settling {
-  transition: transform var(--dur-state, 180ms) var(--ease-out, ease-out);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hab-swipe__front.is-settling {
-    transition: none;
-  }
 }
 
 /* ---- Estados vacíos ------------------------------------------------------ */

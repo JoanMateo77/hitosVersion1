@@ -14,6 +14,7 @@ import {
 } from '@/components/icons'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { withViewTransition } from '@/lib/viewTransition'
+import { scrollToStart } from '@/lib/scroll'
 import { UserAvatar } from '@/components/UserAvatar'
 
 const NAV = [
@@ -87,6 +88,10 @@ export function SideNav() {
               onClick={(e: MouseEvent<HTMLAnchorElement>) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
                 e.preventDefault()
+                if (pathname === to) {
+                  scrollToStart()
+                  return
+                }
                 withViewTransition(() => navigate(to))
               }}
             >

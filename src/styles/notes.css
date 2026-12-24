@@ -3,22 +3,16 @@
    .chip, .tag, .check, .input). Todo lo propio de Notas vive aquí (carga
    perezosa, después de main.tsx). Solo tokens. */
 
-.notes-bar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  margin-bottom: var(--s4);
-}
-
 /* Cuatro vistas en el segmentado canónico (.seg). En móvil ocupa todo el
    ancho y reparte las opciones; a 320 px aún caben sin cortar palabras
    (padding menor). Si una fuente más ancha no cupiera, la pista se desliza
    en vez de cortar (overflow-x + flex: none). */
-.notes-seg {
+.seg.notes-seg {
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   align-self: flex-start;
+  margin-bottom: var(--s5);
 }
 .notes-seg::-webkit-scrollbar {
   display: none;
@@ -27,8 +21,8 @@
   flex: 1 0 auto;
 }
 @media (max-width: 639px) {
-  .notes-seg {
-    align-self: stretch;
+  .seg.notes-seg {
+    display: flex;
   }
 }
 @media (max-width: 359px) {
@@ -57,40 +51,77 @@
   background: var(--surface-2);
 }
 
-/* Buscador + interruptor de Archivadas (fuera del segmentado). */
-.notes-search {
+/* Buscar y Archivadas: íconos en la cabecera, para que lo primero sea escribir. */
+.notes-tools {
   display: flex;
-  gap: var(--s2);
+  gap: var(--s1);
 }
-.notes-search .input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.notes-archived {
-  flex: none;
+.notes-tools__btn {
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 14px;
+  justify-content: center;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text);
+  transition: background-color var(--dur-tap) var(--ease-out), transform var(--dur-tap) var(--ease-out);
+}
+.notes-tools__btn:active {
+  transform: scale(0.92);
+  background: var(--surface-2);
+}
+.notes-tools__btn[aria-pressed='true'] {
+  background: var(--primary-soft);
+  color: var(--action-text);
+}
+.notes-archived-title {
+  margin-bottom: var(--s3);
+}
+
+/* Buscador abierto: ocupa el lugar de la cabecera, como en iOS. */
+.notes-find {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+.notes-find__field {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  padding: 0 var(--s3);
+  border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text-muted);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background-color var(--dur-tap) var(--ease-out), color var(--dur-tap) var(--ease-out);
 }
-.notes-archived:hover {
-  color: var(--text);
+.notes-find__field:focus-within {
+  outline: 2px solid var(--focus-ring);
 }
-/* Encendido como la opción activa del .seg: perfora a --surface, sin azul. */
-.notes-archived[aria-pressed='true'] {
-  background: var(--surface);
+.notes-find__field input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
   color: var(--text);
-  font-weight: 700;
-  box-shadow: inset 0 0 0 3px var(--surface-2);
+  appearance: none;
+}
+.notes-find__field input::placeholder {
+  color: var(--text-muted);
+}
+.notes-find__cancel {
+  flex: none;
+  min-height: 44px;
+}
+.notes-section--archived {
+  margin-top: var(--s5);
 }
 
 /* Estado vacío: disco neutro (no es una acción: sin azul) y la acción
@@ -174,7 +205,8 @@
 }
 .note-card:has(.note-card__open:focus-visible) {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  /* Por dentro: la fila que se desliza recorta lo que sobresale. */
+  outline-offset: -2px;
 }
 .note-card__open {
   flex: 1 1 auto;
@@ -318,24 +350,56 @@
   color: var(--text-muted);
   text-decoration: line-through;
 }
+/* Pie: lugar (si hace falta decirlo) y cuándo se editó. */
+.note-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 100%;
+  margin-top: var(--s1);
+}
+.note-card__date {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
 .note-card__place {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 100%;
-  margin-top: var(--s1);
+  min-width: 0;
   padding: 3px 10px 3px 8px;
   border-radius: var(--radius-pill);
   background: var(--vivid);
   color: var(--vivid-ink);
   font-size: var(--fs-xs);
   font-weight: 800;
-  white-space: nowrap;
+}
+.note-card__place-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .note-card__place svg {
   flex: none;
+}
+
+/* La tarjeta trae su propio fondo y relieve: la fila solo recorta y descubre. */
+.note-swipe .swipe {
+  border-radius: 18px;
+  background: transparent;
+}
+.note-swipe .swipe__front {
+  background: transparent;
+}
+.note-swipe .swipe__actions {
+  bottom: var(--lip);
+}
+.note-swipe .swipe__action:first-child:not(:last-child) {
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 /* Opciones de "Mover a…": la meta o el área con su color. */
@@ -405,11 +469,69 @@
 /* ---- Hoja ----------------------------------------------------------------
    Se ve como una nota, no como un formulario: una sola superficie con el
    título y el cuerpo sin bordes propios. */
-.note-sheet__head {
-  gap: var(--s2);
+.sheet__panel.note-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding-top: var(--s5);
 }
-.note-sheet__head h2 {
+/* En el teléfono la nota es la pantalla: escribir no compite con el fondo. */
+@media (max-width: 1023px) {
+  .sheet__panel.note-sheet {
+    height: calc(var(--vvh, 100dvh) - var(--safe-top) - 8px);
+    max-height: none;
+    padding-bottom: calc(var(--safe-bottom) + var(--s2));
+  }
+  :where(.sheet[data-keyboard]) .sheet__panel.note-sheet {
+    padding-bottom: var(--s2);
+  }
+}
+/* Los botones de la cabecera quedan por encima del asa (una banda de 40 px). */
+.note-sheet__head {
+  flex: none;
+  gap: var(--s2);
+  pointer-events: none;
+}
+.note-sheet__head > * {
+  position: relative;
+  z-index: 1;
+}
+.note-sheet__head > button {
+  pointer-events: auto;
+}
+.note-sheet__done {
+  min-height: 44px;
+  font-weight: 700;
+}
+.note-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
   margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.note-sheet__head .back-link {
+  margin-right: auto;
+}
+.note-place svg {
+  flex: none;
+}
+.note-place__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-place--button:active {
+  color: var(--text);
 }
 .note-status {
   font-size: var(--fs-xs);
@@ -424,18 +546,15 @@
   color: var(--danger-text);
 }
 
+/* Sin caja: el texto va directo sobre la hoja, como en una app de notas. */
 .note-editor {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  padding: var(--s3) var(--s4) var(--s4);
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  transition: border-color var(--dur-tap) var(--ease-out);
-}
-.note-editor:focus-within {
-  border-color: var(--focus-ring);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .note-title,
 .note-body,
@@ -459,17 +578,29 @@
   color: var(--text-muted);
 }
 .note-title {
+  flex: none;
   min-height: 40px;
-  font-size: var(--fs-lg);
-  font-weight: 650;
+  font-size: var(--fs-xl);
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 .note-body {
+  flex: 1 1 auto;
   min-height: 180px;
   resize: none;
   font-size: var(--fs-md);
   line-height: 1.55;
-  field-sizing: content;
-  max-height: 55dvh;
+}
+@media (max-width: 1023px) {
+  .note-body {
+    min-height: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .note-body {
+    field-sizing: content;
+    max-height: 55dvh;
+  }
 }
 
 /* ---- Lista ---------------------------------------------------------------- */
@@ -491,7 +622,7 @@
   gap: 4px;
   min-height: 44px;
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--bg-elev);
 }
 .note-items__row.is-indented {
   padding-left: 28px;
@@ -643,6 +774,7 @@
    Fila de íconos con su nombre: lo de todos los días a un toque y el resto en
    "Más", sin cinco botones del mismo peso compitiendo con lo escrito. */
 .note-tools-wrap {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--s2);

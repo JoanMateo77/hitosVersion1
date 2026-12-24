@@ -84,7 +84,7 @@ export async function createNote(userId: string, input: NewNoteInput): Promise<N
 async function patchNote(id: string, patch: Record<string, unknown>): Promise<Note> {
   const { data, error } = await supabase
     .from('notes')
-    .update({ ...patch, updated_at: new Date().toISOString() })
+    .update(patch)
     .eq('id', id)
     .select('*')
     .single()
@@ -101,6 +101,9 @@ export function updateNote(
   if (patch.body !== undefined) row.body = patch.body
   if (patch.items !== undefined) row.items = patch.items
   if (patch.pinned !== undefined) row.pinned = patch.pinned
+  // Solo escribir cambia la fecha: fijar, mover o archivar no es editar.
+  if (patch.title !== undefined || patch.body !== undefined || patch.items !== undefined)
+    row.updated_at = new Date().toISOString()
   return patchNote(id, row)
 }
 

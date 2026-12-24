@@ -5,15 +5,16 @@ import type { Goal, NicheId, Note } from '@/lib/types'
 import { listNotes } from '@/services/notes'
 import { useOnAppReturn } from '@/hooks/useOnAppReturn'
 import { listGoals } from '@/services/goals'
-import { visibleNotes, type NoteView } from '@/domain/notes'
+import { searchNotes, visibleNotes, type NoteView } from '@/domain/notes'
 import { SkeletonList } from '@/components/Skeleton'
-import { IconArchive, IconChecklist, IconNote, IconPlus } from '@/components/icons'
+import { IconArchive, IconChecklist, IconNote, IconPlus, IconSearch } from '@/components/icons'
 import { NicheIcon } from '@/components/NicheGlyph'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { NoteSheet } from '@/screens/notes/NoteSheet'
-import { NoteCard } from '@/screens/notes/NoteCard'
+import { NoteRow } from '@/screens/notes/NoteRow'
 import { useCardToggle } from '@/screens/notes/useCardToggle'
-import { noteArea, noteErrorMessage, notePlaceLabel } from '@/screens/notes/noteUi'
+import { useNoteQuickActions } from '@/screens/notes/useNoteQuickActions'
+import { noteArea, noteErrorMessage, notePlaceLabel, noteTone } from '@/screens/notes/noteUi'
 import '@/styles/notes.css'
 
 /**
@@ -22,7 +23,7 @@ import '@/styles/notes.css'
  * Desde la hoja de una nota se mueve, se archiva o se convierte en acción.
  */
 
-/** Vistas del segmentado. Archivadas va aparte (botón junto al buscador):
+/** Vistas del segmentado. Archivadas va aparte (botón de la cabecera):
  * cinco opciones no caben a 320 px sin cortar palabras. */
 const TABS: { id: Exclude<NoteView, 'archived'>; label: string }[] = [
   { id: 'inbox', label: 'Bandeja' },
@@ -39,11 +40,11 @@ const EMPTY: Record<NoteView, { title: string; text: string }> = {
   },
   goals: {
     title: 'Ninguna nota en tus metas',
-    text: 'Abre una nota y toca «Mover» para llevarla a una meta. Aquí se agrupan por meta.',
+    text: 'Abre una nota y toca su lugar, arriba, para llevarla a una meta.',
   },
   areas: {
     title: 'Ninguna nota en tus áreas',
-    text: 'Abre una nota y toca «Mover» para llevarla a un área. Aquí se agrupan por área.',
+    text: 'Abre una nota y toca su lugar, arriba, para llevarla a un área.',
   },
   ideas: {
     title: 'Sin ideas guardadas',
@@ -60,6 +61,8 @@ interface NoteGroup {
   key: string
   label: string
   area: NicheId | null
+  /** Color del disco: el propio de la meta si lo eligió, si no el del área. */
+  tone: NicheId | null
   notes: Note[]
 }
 
@@ -75,6 +78,7 @@ function groupNotes(list: Note[], goals: Goal[]): NoteGroup[] {
         key,
         label: notePlaceLabel(note, goals),
         area: noteArea(note, goals),
+        tone: noteTone(note, goals),
         notes: [note],
       })
   }
@@ -100,7 +104,9 @@ export function Notes() {
   const { userId } = useSession()
   const [params, setParams] = useSearchParams()
   const view = readView(params.get('vista'))
-  const [query, setQuery] = useState('')
+  /** null = buscador cerrado. */
+  const [search, setSearch] = useState<string | null>(null)
+  const query = search ?? ''
   const [notes, setNotes] = useState<Note[] | null>(null)
   const [goals, setGoals] = useState<Goal[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -153,12 +159,14 @@ export function Notes() {
     }
   }, [userId, reload])
 
-  const shown = useMemo(() => visibleNotes(notes ?? [], view, query), [notes, view, query])
+  const shown = useMemo(() => visibleNotes(notes ?? [], view, ''), [notes, view])
+  const found = useMemo(() => searchNotes(notes ?? [], query), [notes, query])
   const inboxCount = useMemo(() => visibleNotes(notes ?? [], 'inbox', '').length, [notes])
   const pinned = shown.filter((n) => n.pinned)
   const others = shown.filter((n) => !n.pinned)
 
   function selectView(next: NoteView) {
+    setSwiped(null)
     const nextParams = new URLSearchParams(params)
     nextParams.set('vista', next)
     setParams(nextParams, { replace: true })
@@ -173,6 +181,8 @@ export function Notes() {
     })
   }, [])
   const toggleItem = useCardToggle(upsert)
+  const { togglePin, setArchived } = useNoteQuickActions(upsert)
+  const [swiped, setSwiped] = useState<string | null>(null)
 
   function closeSheet() {
     setFreshId(createdId)
@@ -185,18 +195,23 @@ export function Notes() {
   }
 
   const grouped = view === 'goals' || view === 'areas'
-  const searching = query.trim() !== ''
+  const searching = search !== null
+  const typed = query.trim() !== ''
   const empty = EMPTY[view]
 
   const renderList = (list: Note[], withPlace = true) => (
     <ul className="notes-list">
       {list.map((note) => (
         <li key={note.id}>
-          <NoteCard
+          <NoteRow
             note={note}
             goals={goals}
             withPlace={withPlace}
             fresh={note.id === freshId}
+            open={swiped === note.id}
+            onOpenChange={(next) => setSwiped((cur) => (next ? note.id : cur === note.id ? null : cur))}
+            onPin={() => togglePin(note)}
+            onArchive={() => setArchived(note, note.archivedAt === null)}
             onOpen={() => setSheet({ note })}
             onToggleItem={(index) => toggleItem(note, index)}
           />
@@ -207,12 +222,6 @@ export function Notes() {
 
   /** Acción del estado vacío: lo que sirve hacer desde aquí. */
   function emptyAction() {
-    if (searching)
-      return (
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => setQuery('')}>
-          Borrar búsqueda
-        </button>
-      )
     if (view !== 'inbox' && inboxCount > 0)
       return (
         <button type="button" className="btn btn--ghost btn--sm" onClick={() => selectView('inbox')}>
@@ -229,113 +238,173 @@ export function Notes() {
 
   return (
     <div className="screen">
-      <header className="row row--between screen__header">
-        <h1 className="screen__title">Notas</h1>
-      </header>
+      {searching ? (
+        <search className="notes-find">
+          <label className="notes-find__field">
+            <IconSearch size={18} />
+            <input
+              type="search"
+              placeholder="Buscar en todas tus notas"
+              aria-label="Buscar en todas tus notas"
+              enterKeyHint="search"
+              autoFocus
+              value={query}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSearch(null)
+                // "Buscar" del teclado: los resultados ya están, solo lo guarda.
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+            />
+          </label>
+          <button type="button" className="btn--link notes-find__cancel" onClick={() => setSearch(null)}>
+            Cancelar
+          </button>
+        </search>
+      ) : (
+        <>
+          <header className="row row--between screen__header">
+            <h1 className="screen__title">Notas</h1>
+            <div className="notes-tools">
+              <button
+                type="button"
+                className="notes-tools__btn"
+                aria-label="Buscar notas"
+                onClick={() => setSearch('')}
+              >
+                <IconSearch size={20} />
+              </button>
+              <button
+                type="button"
+                className="notes-tools__btn"
+                aria-label="Archivadas"
+                aria-pressed={view === 'archived'}
+                onClick={() => selectView(view === 'archived' ? 'inbox' : 'archived')}
+              >
+                <IconArchive size={20} />
+              </button>
+            </div>
+          </header>
 
-      {/* Captura: escribir es lo primero que se hace aquí. */}
-      <div className="notes-capture">
-        <button
-          type="button"
-          className="notes-capture__write"
-          aria-label="Nueva nota"
-          onClick={() => setSheet({ note: null })}
-        >
-          <IconPlus size={18} />
-          <span>Escribe una nota…</span>
-        </button>
-        <button
-          type="button"
-          className="notes-capture__list"
-          aria-label="Nueva lista"
-          onClick={() => setSheet({ note: null, asList: true })}
-        >
-          <IconChecklist size={20} />
-        </button>
-      </div>
-
-      {loadError && <div className="alert alert--warn">{loadError}</div>}
-
-      <div className="notes-bar">
-        <fieldset className="seg notes-seg" aria-label="Vista de notas">
-          {TABS.map((v) => (
+          {/* Captura: escribir es lo primero que se hace aquí. */}
+          <div className="notes-capture">
             <button
-              key={v.id}
               type="button"
-              className={`seg__btn${view === v.id ? ' seg__btn--active' : ''}`}
-              aria-pressed={view === v.id}
-              onClick={() => selectView(v.id)}
+              className="notes-capture__write"
+              aria-label="Nueva nota"
+              onClick={() => setSheet({ note: null })}
             >
-              {v.label}
-              {v.id === 'inbox' && inboxCount > 0 && (
-                <span className="notes-seg__count">{inboxCount}</span>
-              )}
+              <IconPlus size={18} />
+              <span>Escribe una nota…</span>
             </button>
-          ))}
-        </fieldset>
-        <div className="notes-search">
-          <input
-            type="search"
-            className="input"
-            placeholder="Buscar notas"
-            aria-label="Buscar en tus notas"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <button
-            type="button"
-            className="notes-archived"
-            aria-pressed={view === 'archived'}
-            onClick={() => selectView(view === 'archived' ? 'inbox' : 'archived')}
-          >
-            <IconArchive size={18} />
-            Archivadas
+            <button
+              type="button"
+              className="notes-capture__list"
+              aria-label="Nueva lista"
+              onClick={() => setSheet({ note: null, asList: true })}
+            >
+              <IconChecklist size={20} />
+            </button>
+          </div>
+
+          <fieldset className="seg notes-seg" aria-label="Vista de notas">
+            {TABS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                className={`seg__btn${view === v.id ? ' seg__btn--active' : ''}`}
+                aria-pressed={view === v.id}
+                onClick={() => selectView(v.id)}
+              >
+                {v.label}
+                {v.id === 'inbox' && inboxCount > 0 && (
+                  <span className="notes-seg__count">{inboxCount}</span>
+                )}
+              </button>
+            ))}
+          </fieldset>
+        </>
+      )}
+
+      {loadError && (
+        <div className="alert alert--warn row row--between" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setReload((n) => n + 1)}>
+            Reintentar
           </button>
         </div>
-      </div>
+      )}
 
       {notes === null && !loadError && <SkeletonList rows={3} />}
 
-      {notes !== null && shown.length === 0 && (
-        <div className="empty notes-empty">
-          <span className="empty__icon">
-            <IconNote size={32} />
-          </span>
-          <p className="empty__title">{searching ? 'Sin resultados' : empty.title}</p>
-          <p className="muted">
-            {searching ? `Ninguna nota coincide con «${query.trim()}».` : empty.text}
+      {searching && typed && (
+        <>
+          <p className="sr-only" role="status">
+            {found.active.length + found.archived.length} resultados
           </p>
-          {emptyAction()}
-        </div>
-      )}
-
-      {grouped &&
-        groupNotes(shown, goals).map((group) => (
-          <section key={group.key} className="notes-section" aria-label={group.label}>
-            <div className="section-head notes-group">
-              {group.area && (
-                <span className="notes-group__glyph" style={nicheAccent(group.area)} aria-hidden="true">
-                  <NicheIcon area={group.area} size={16} />
-                </span>
-              )}
-              <h2 className="section-title notes-group__title">{group.label}</h2>
-              <span className="small muted">{group.notes.length}</span>
+          {found.active.length > 0 && renderList(found.active)}
+          {found.archived.length > 0 && (
+            <section className="notes-section notes-section--archived" aria-label="Archivadas">
+              <h2 className="section-title">Archivadas</h2>
+              {renderList(found.archived)}
+            </section>
+          )}
+          {notes !== null && found.active.length + found.archived.length === 0 && (
+            <div className="empty notes-empty">
+              <p className="empty__title">Sin resultados</p>
+              <p className="muted">Ninguna nota coincide con «{query.trim()}».</p>
             </div>
-            {renderList(group.notes, false)}
-          </section>
-        ))}
-
-      {!grouped && pinned.length > 0 && (
-        <section className="notes-section" aria-label="Fijadas">
-          <h2 className="section-title">Fijadas</h2>
-          {renderList(pinned)}
-        </section>
+          )}
+        </>
       )}
-      {!grouped && others.length > 0 && (
-        <section className="notes-section" aria-label="Notas">
-          {pinned.length > 0 && <h2 className="section-title">Otras</h2>}
-          {renderList(others)}
-        </section>
+
+      {!searching && notes !== null && (
+        <>
+          {view === 'archived' && <h2 className="section-title notes-archived-title">Archivadas</h2>}
+          {shown.length === 0 && (
+            <div className="empty notes-empty">
+              <span className="empty__icon">
+                <IconNote size={32} />
+              </span>
+              <p className="empty__title">{empty.title}</p>
+              <p className="muted">{empty.text}</p>
+              {emptyAction()}
+            </div>
+          )}
+
+          {grouped &&
+            groupNotes(shown, goals).map((group) => (
+              <section key={group.key} className="notes-section" aria-label={group.label}>
+                <div className="section-head notes-group">
+                  {group.area && (
+                    <span
+                      className="notes-group__glyph"
+                      style={nicheAccent(group.tone ?? group.area)}
+                      aria-hidden="true"
+                    >
+                      <NicheIcon area={group.area} size={16} />
+                    </span>
+                  )}
+                  <h2 className="section-title notes-group__title">{group.label}</h2>
+                  <span className="small muted">{group.notes.length}</span>
+                </div>
+                {renderList(group.notes, false)}
+              </section>
+            ))}
+
+          {!grouped && pinned.length > 0 && (
+            <section className="notes-section" aria-label="Fijadas">
+              <h2 className="section-title">Fijadas</h2>
+              {renderList(pinned)}
+            </section>
+          )}
+          {!grouped && others.length > 0 && (
+            <section className="notes-section" aria-label="Notas">
+              {pinned.length > 0 && <h2 className="section-title">Otras</h2>}
+              {renderList(others)}
+            </section>
+          )}
+        </>
       )}
 
       {sheet && (

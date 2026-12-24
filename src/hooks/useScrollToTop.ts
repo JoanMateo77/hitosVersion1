@@ -1,15 +1,54 @@
-import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useEffect, useLayoutEffect } from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
+
+/** Hasta cuándo se espera a que la lista tenga alto para volver a su sitio. */
+const RESTORE_MS = 1500
+
+/** Posición de cada entrada del historial (por `location.key`). */
+const positions = new Map<string, number>()
 
 /**
- * Cada vez que cambia la ruta, llevamos el scroll arriba — comportamiento
- * que espera cualquier app nativa (entrar a una pantalla nueva = empezás
- * desde el top). Si se requiere "scroll restore" real (volver a la posición
- * previa al usar back) habría que migrar a createBrowserRouter + ScrollRestoration.
+ * Entrar a una pantalla empieza arriba; volver atrás la deja donde estaba. Como
+ * los datos llegan después del montaje, al volver se reintenta hasta que la
+ * página tenga alto suficiente o la persona toque la pantalla.
  */
 export function useScrollToTop() {
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
+  const type = useNavigationType()
+
   useEffect(() => {
-    window.scrollTo(0, 0)
+    history.scrollRestoration = 'manual'
+  }, [])
+
+  useLayoutEffect(() => {
+    const target = type === 'POP' ? (positions.get(key) ?? 0) : 0
+    window.scrollTo(0, target)
+    let frame = 0
+    const stop = () => cancelAnimationFrame(frame)
+    if (target > 0) {
+      const until = performance.now() + RESTORE_MS
+      const retry = () => {
+        if (Math.abs(window.scrollY - target) <= 1 || performance.now() > until) return
+        window.scrollTo(0, target)
+        frame = requestAnimationFrame(retry)
+      }
+      frame = requestAnimationFrame(retry)
+      window.addEventListener('pointerdown', stop, { once: true })
+      window.addEventListener('wheel', stop, { once: true, passive: true })
+    }
+    return () => {
+      stop()
+      window.removeEventListener('pointerdown', stop)
+      window.removeEventListener('wheel', stop)
+    }
+    // Cambiar solo los parámetros (?vista=) no mueve la pantalla.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
+
+  useEffect(() => {
+    const save = () => positions.set(key, window.scrollY)
+    save()
+    window.addEventListener('scroll', save, { passive: true })
+    return () => window.removeEventListener('scroll', save)
+  }, [key])
 }

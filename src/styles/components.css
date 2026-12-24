@@ -1119,7 +1119,7 @@ fieldset.row {
 /* ---- Bottom sheet (editor de evento) ------------------------------------ */
 .sheet {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--kb, 0px);
   z-index: 40;
   display: flex;
   align-items: flex-end;
@@ -1129,8 +1129,8 @@ fieldset.row {
   position: relative;
   width: 100%;
   max-width: var(--app-width);
-  /* dvh se contrae cuando el teclado abre — el sheet no se "corta" abajo. */
-  max-height: 88dvh;
+  /* Con el teclado abierto, el alto es el que queda a la vista (--vvh). */
+  max-height: min(88dvh, calc(var(--vvh, 100dvh) - var(--safe-top) - 8px));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -1143,6 +1143,10 @@ fieldset.row {
   /* El arrastre escribe transform inline; al soltar cerca, vuelve con esto. */
   transition: transform var(--dur-state) var(--ease-out);
   touch-action: pan-y;
+}
+/* El teclado ya cubre la zona segura de abajo. */
+:where(.sheet[data-keyboard]) .sheet__panel {
+  padding-bottom: var(--s4);
 }
 /* Grabber: la zona que dice "esto es una hoja, puedes arrastrarla". Es un
    elemento real (no un ::before del panel) con touch-action: none, así el

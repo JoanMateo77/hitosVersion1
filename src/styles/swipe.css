@@ -1,0 +1,68 @@
+/* Fila que se desliza (components/SwipeRow.tsx): hábitos y notas. */
+.swipe {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+}
+/* Capa de fondo del gesto a la derecha: "✓ Hecho" sobre el verde pleno. */
+.swipe__done {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 22px;
+  background: var(--state-ok);
+  color: var(--state-ok-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+/* Acciones reveladas al deslizar a la izquierda, ancladas a la derecha. */
+.swipe__actions {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+.swipe__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 88px;
+  padding: 0;
+  border: 0;
+  background: var(--surface-3);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.swipe__action--danger {
+  background: var(--danger);
+  color: var(--on-danger);
+}
+/* La fila en sí: se mueve con --swipe-dx y descansa sobre el fondo de tarjeta. */
+.swipe__front {
+  position: relative;
+  background: var(--surface);
+  touch-action: pan-y;
+  transform: translateX(var(--swipe-dx, 0px));
+}
+/* En reposo las capas de debajo se ocultan: si no, el rojo/verde asoma por el
+   antialias de las esquinas redondeadas. Se ocultan con retraso igual al
+   asentamiento (la fila vuelve tapándolas) y reaparecen al instante al arrastrar. */
+.swipe.is-resting > .swipe__done,
+.swipe.is-resting > .swipe__actions {
+  visibility: hidden;
+  transition: visibility 0s linear var(--dur-state, 180ms);
+}
+.swipe__front.is-settling {
+  transition: transform var(--dur-state, 180ms) var(--ease-out, ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .swipe__front.is-settling {
+    transition: none;
+  }
+}

@@ -9,6 +9,8 @@ import {
   noteWhy,
   notePlace,
   notesForGoal,
+  noteDateLabel,
+  searchNotes,
   visibleNotes,
 } from './notes'
 
@@ -195,5 +197,43 @@ describe('noteWhy', () => {
     ]
     expect(noteWhy(note({ items }))).toBe('Ahorrar')
     expect(noteWhy(note({ title: 'Plan', items }))).toBe('Viaje\nAhorrar')
+  })
+})
+
+describe('searchNotes', () => {
+  const list = [
+    note({ id: 'inbox', body: 'Seguro de la moto' }),
+    note({ id: 'goal', place: 'goal', goalId: 'g1', body: 'vender la MOTO' }),
+    note({ id: 'old', archivedAt: '2026-10-02T10:00:00.000Z', title: 'Moto vieja' }),
+    note({ id: 'other', body: 'mercado' }),
+  ]
+
+  it('busca en todos los lugares, no solo en la vista abierta', () => {
+    expect(searchNotes(list, 'moto').active.map((n) => n.id).sort()).toEqual(['goal', 'inbox'])
+  })
+
+  it('separa las archivadas', () => {
+    expect(searchNotes(list, 'moto').archived.map((n) => n.id)).toEqual(['old'])
+  })
+
+  it('sin texto no devuelve nada', () => {
+    expect(searchNotes(list, '  ')).toEqual({ active: [], archived: [] })
+  })
+})
+
+describe('noteDateLabel', () => {
+  const now = new Date(2026, 11, 24, 15, 30)
+  const at = (y: number, m: number, d: number, h = 9, min = 5) => new Date(y, m, d, h, min).toISOString()
+
+  it('hoy muestra la hora', () => {
+    expect(noteDateLabel(at(2026, 11, 24), now)).toBe('9:05 am')
+  })
+  it('ayer y los días de la última semana van en palabras', () => {
+    expect(noteDateLabel(at(2026, 11, 23), now)).toBe('Ayer')
+    expect(noteDateLabel(at(2026, 11, 21), now)).toBe('Lunes')
+  })
+  it('más atrás, la fecha corta; con año solo si es otro', () => {
+    expect(noteDateLabel(at(2026, 10, 12), now)).toBe('12 nov')
+    expect(noteDateLabel(at(2025, 10, 12), now)).toBe('12 nov 2025')
   })
 })

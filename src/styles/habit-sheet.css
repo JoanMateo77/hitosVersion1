@@ -11,8 +11,8 @@
 .sheet__panel.hsheet-panel {
   display: flex;
   flex-direction: column;
-  height: 92dvh;
-  max-height: 92dvh;
+  height: min(92dvh, calc(var(--vvh, 100dvh) - var(--safe-top) - 8px));
+  max-height: none;
   padding: 0;
   overflow: hidden;
   background: var(--surface);

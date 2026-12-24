@@ -6,20 +6,23 @@ import { useOnAppReturn } from '@/hooks/useOnAppReturn'
 import { listGoals } from '@/services/goals'
 import { notesForGoal } from '@/domain/notes'
 import { IconPlus } from '@/components/icons'
-import { NoteCard } from '@/screens/notes/NoteCard'
+import { NoteRow } from '@/screens/notes/NoteRow'
 import { NoteSheet } from '@/screens/notes/NoteSheet'
 import { useCardToggle } from '@/screens/notes/useCardToggle'
+import { useNoteQuickActions } from '@/screens/notes/useNoteQuickActions'
+import { noteErrorMessage } from '@/screens/notes/noteUi'
 import '@/styles/notes.css'
 
 /**
  * Sección "Notas" del detalle de una meta: las notas archivadas a esta meta y
  * "+ Nota" para crear una que ya nace vinculada. Carga lo suyo aparte para no
- * frenar el detalle; si Notas no está disponible (sin migración) queda vacía.
+ * frenar el detalle; si falla, lo dice en su sección con "Reintentar".
  */
 export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
   const { userId } = useSession()
   const [notes, setNotes] = useState<Note[]>([])
   const [goals, setGoals] = useState<Goal[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
   // undefined = cerrada; null = nota nueva; Note = editar.
   const [open, setOpen] = useState<Note | null | undefined>(undefined)
 
@@ -29,14 +32,16 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
 
   useEffect(() => {
     let active = true
-    void Promise.all([
-      listNotes(userId).catch(() => [] as Note[]),
-      listGoals(userId).catch(() => [] as Goal[]),
-    ]).then(([loadedNotes, loadedGoals]) => {
-      if (!active) return
-      setNotes(loadedNotes)
-      setGoals(loadedGoals)
-    })
+    Promise.all([listNotes(userId), listGoals(userId).catch(() => [] as Goal[])])
+      .then(([loadedNotes, loadedGoals]) => {
+        if (!active) return
+        setNotes(loadedNotes)
+        setGoals(loadedGoals)
+        setLoadError(null)
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(noteErrorMessage(err, 'No se pudieron cargar las notas de esta meta.'))
+      })
     return () => {
       active = false
     }
@@ -52,6 +57,8 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
     )
   }, [])
   const toggleItem = useCardToggle(upsert)
+  const { togglePin, setArchived } = useNoteQuickActions(upsert)
+  const [swiped, setSwiped] = useState<string | null>(null)
 
   return (
     <div>
@@ -61,16 +68,30 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
           <IconPlus size={16} /> Nota
         </button>
       </div>
+      {loadError && (
+        <div className="alert alert--warn row row--between" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setReload((n) => n + 1)}>
+            Reintentar
+          </button>
+        </div>
+      )}
       {mine.length === 0 ? (
+        !loadError && (
         <p className="small muted">Ideas, enlaces o pendientes de esta meta, a mano.</p>
+        )
       ) : (
         <ul className="notes-list">
           {mine.map((note) => (
             <li key={note.id}>
-              <NoteCard
+              <NoteRow
                 note={note}
                 goals={goals}
                 withPlace={false}
+                open={swiped === note.id}
+                onOpenChange={(next) => setSwiped((cur) => (next ? note.id : cur === note.id ? null : cur))}
+                onPin={() => togglePin(note)}
+                onArchive={() => setArchived(note, true)}
                 onOpen={() => setOpen(note)}
                 onToggleItem={(index) => toggleItem(note, index)}
               />

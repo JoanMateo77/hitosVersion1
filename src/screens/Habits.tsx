@@ -63,7 +63,7 @@ import {
   HabitSuggestionRow,
   HabitTodayRow,
 } from '@/screens/habits/HabitListRow'
-import { SwipeRow } from '@/screens/habits/SwipeRow'
+import { SwipeRow } from '@/components/SwipeRow'
 import { HabitSheet } from '@/screens/habits/HabitSheet'
 import { draftFromSuggestion, emptyDraft, type HabitDraft } from '@/screens/habits/habitDraft'
 import '@/styles/habits.css'

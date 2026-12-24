@@ -171,6 +171,16 @@ export function IconStar({ size = 18, className, style }: Readonly<IconProps>) {
   )
 }
 
+/** Lupa — buscar. */
+export function IconSearch({ size = 18, className, style }: Readonly<IconProps>) {
+  return (
+    <svg {...base(size)} className={className} style={style} aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </svg>
+  )
+}
+
 /** Chincheta — nota fijada. */
 export function IconPin({ size = 18, className, style }: Readonly<IconProps>) {
   return (

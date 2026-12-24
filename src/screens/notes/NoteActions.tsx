@@ -81,18 +81,7 @@ export function NoteActions({
 
   return (
     <div className="note-tools-wrap">
-      <div className="note-tools" role="group" aria-label="Acciones de la nota">
-        <Tool icon={<IconPin size={20} />} label={pinned ? 'Fijada' : 'Fijar'} pressed={pinned} disabled={busy} onClick={onPin} />
-        <Tool icon={<IconChecklist size={20} />} label="Lista" pressed={isList} onClick={onToggleList} />
-        {!archived && <Tool icon={<IconFolderMove size={20} />} label="Mover" disabled={busy} onClick={onMove} />}
-        <Tool
-          icon={<IconArchive size={20} />}
-          label={archived ? 'Recuperar' : 'Archivar'}
-          disabled={busy}
-          onClick={onArchive}
-        />
-        <Tool icon={<IconDots size={20} />} label="Más" expanded={more} onClick={() => setMore((v) => !v)} />
-      </div>
+      {/* Encima de la barra: se abre hacia arriba, donde no lo tapa el teclado. */}
       {more && (
         <div className="note-more">
           {!archived && (
@@ -120,6 +109,18 @@ export function NoteActions({
           </button>
         </div>
       )}
+      <div className="note-tools" role="group" aria-label="Acciones de la nota">
+        <Tool icon={<IconPin size={20} />} label={pinned ? 'Fijada' : 'Fijar'} pressed={pinned} disabled={busy} onClick={onPin} />
+        <Tool icon={<IconChecklist size={20} />} label="Lista" pressed={isList} onClick={onToggleList} />
+        {!archived && <Tool icon={<IconFolderMove size={20} />} label="Mover" disabled={busy} onClick={onMove} />}
+        <Tool
+          icon={<IconArchive size={20} />}
+          label={archived ? 'Recuperar' : 'Archivar'}
+          disabled={busy}
+          onClick={onArchive}
+        />
+        <Tool icon={<IconDots size={20} />} label="Más" expanded={more} onClick={() => setMore((v) => !v)} />
+      </div>
     </div>
   )
 }
