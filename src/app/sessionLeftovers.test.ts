@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuth } from '@/app/useAuth'
 import { loadNoteDraft, NOTE_DRAFT_KEY, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 import { claimSessionData } from '@/lib/sessionLeftovers'
-import { signOut } from '@/services/auth'
+import { forceSignOut, signOut } from '@/services/auth'
 import { PRIVACY } from '@/content/legal'
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
@@ -18,6 +18,7 @@ const fake = vi.hoisted(() => ({
   listeners: new Set<Listener>(),
 }))
 vi.mock('@/lib/supabase', () => ({
+  AUTH_STORAGE_KEY: 'sb-test-auth-token',
   supabase: {
     auth: {
       signOut: async () => ({ error: fake.signOutError }),
@@ -91,6 +92,25 @@ describe('lo que queda en el dispositivo al cerrar sesión', () => {
     fake.signOutError = { message: 'Failed to fetch' }
     await expect(signOut()).rejects.toThrow()
     expect(sessionValues()).not.toContain(null)
+    expect(loadNoteDraft('user-a', null, null)?.body).toBe('pendiente')
+  })
+})
+
+describe('salida forzada sin respuesta del servidor', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('el borrador se conserva para su cuenta y la siguiente no lo ve', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { replace })
+    claimSessionData('user-a')
+    saveNoteDraft(note('user-a', 'pendiente'))
+    fake.signOutError = { message: 'Failed to fetch' }
+
+    await forceSignOut()
+    expect(replace).toHaveBeenCalledWith('/')
+    claimSessionData('user-b')
+    expect(loadNoteDraft('user-b', null, null)).toBeNull()
+    claimSessionData('user-a')
     expect(loadNoteDraft('user-a', null, null)?.body).toBe('pendiente')
   })
 })

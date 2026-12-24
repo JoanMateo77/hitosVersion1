@@ -104,6 +104,28 @@ export async function signOut(): Promise<void> {
   clearSessionData()
 }
 
+/** Más que PUSH_REMOVAL_LIMIT_MS: da tiempo al cierre normal antes de forzarlo. */
+export const SIGN_OUT_LIMIT_MS = 8000
+
+/**
+ * Salida que no depende del servidor. Si el cierre normal no responde, los datos de la cuenta se quedan:
+ * claimSessionData los aparta cuando entra otra.
+ */
+export async function forceSignOut(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const closed = await Promise.race([
+    signOut().then(
+      () => true,
+      () => false,
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), SIGN_OUT_LIMIT_MS)
+    }),
+  ])
+  clearTimeout(timer)
+  if (!closed) dropStoredSession()
+}
+
 /**
  * Borra las fotos, la cuenta y TODOS sus datos (RPC con privilegios del
  * servidor; las tablas hijas caen por ON DELETE CASCADE), limpia el dispositivo

@@ -50,7 +50,7 @@ const device = vi.hoisted(() => ({ removeDevicePush: vi.fn(), clearSessionData: 
 vi.mock('@/lib/push', () => ({ removeDevicePush: device.removeDevicePush }))
 vi.mock('@/lib/sessionLeftovers', () => ({ clearSessionData: device.clearSessionData }))
 
-const { deleteAccount, signIn, signOut } = await import('./auth')
+const { SIGN_OUT_LIMIT_MS, deleteAccount, forceSignOut, signIn, signOut } = await import('./auth')
 
 const deleted = () => log.includes('rpc:delete_my_account')
 const remaining = () => [...files.avatars, ...files['goal-covers']]
@@ -101,6 +101,36 @@ describe('cerrar sesión y borrar la cuenta', () => {
     await expect(deleteAccount()).resolves.toBeUndefined()
     expect(rpc).toHaveBeenCalledWith('delete_my_account')
     expect(auth.signOut).toHaveBeenCalled()
+  })
+})
+
+describe('salir desde la pantalla de error', () => {
+  it('con servidor hace el cierre normal, sin recargar', async () => {
+    await forceSignOut()
+    expect(device.removeDevicePush).toHaveBeenCalledOnce()
+    expect(device.clearSessionData).toHaveBeenCalledOnce()
+    expect(log).not.toContain('replace:/')
+  })
+
+  it.each([
+    ['responde con error', () => auth.signOut.mockResolvedValue({ error: { message: 'Failed to fetch' } })],
+    ['lanza', () => auth.signOut.mockRejectedValue(new Error('boom'))],
+  ])('si el cierre %s, quita la sesión sin borrar los datos de la cuenta', async (_name, breakSignOut) => {
+    breakSignOut()
+    await forceSignOut()
+    expect([...stored.keys()]).toEqual(['hito-theme'])
+    expect(log.at(-1)).toBe('replace:/')
+    expect(device.clearSessionData).not.toHaveBeenCalled()
+  })
+
+  it('si el cierre no responde, sale igual', async () => {
+    vi.useFakeTimers()
+    auth.signOut.mockReturnValue(new Promise(() => {}))
+    const done = forceSignOut()
+    await vi.advanceTimersByTimeAsync(SIGN_OUT_LIMIT_MS)
+    await done
+    expect(log.at(-1)).toBe('replace:/')
+    vi.useRealTimers()
   })
 })
 

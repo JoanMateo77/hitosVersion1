@@ -4,7 +4,7 @@ import { useScrollToTop } from '@/hooks/useScrollToTop'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import { friendlyError } from '@/lib/errors'
 import { useAuth } from '@/app/useAuth'
-import { SessionProvider } from '@/app/session'
+import { SessionProvider, SignedInContext } from '@/app/session'
 import { wantsWizardAfterOnboarding } from '@/app/onboardingIntent'
 import { ensureProfile } from '@/services/profile'
 import { displayNameFrom } from '@/domain/today'
@@ -97,15 +97,17 @@ function AuthedApp() {
     )
   }
   return (
-    <ProfiledApp
-      // Otra cuenta sin pasar por el login vuelve a montar todo: nada de la anterior sigue en pantalla.
-      key={user.id}
-      userId={user.id}
-      email={user.email ?? ''}
-      // El nombre visible sale de los metadatos del proveedor y, si no hay, del
-      // email: la cabecera de Hoy saluda por nombre sin pedir nada extra.
-      displayName={displayNameFrom(user.user_metadata, user.email ?? '')}
-    />
+    <SignedInContext value={true}>
+      <ProfiledApp
+        // Otra cuenta sin pasar por el login vuelve a montar todo: nada de la anterior sigue en pantalla.
+        key={user.id}
+        userId={user.id}
+        email={user.email ?? ''}
+        // El nombre visible sale de los metadatos del proveedor y, si no hay, del
+        // email: la cabecera de Hoy saluda por nombre sin pedir nada extra.
+        displayName={displayNameFrom(user.user_metadata, user.email ?? '')}
+      />
+    </SignedInContext>
   )
 }
 
