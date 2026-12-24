@@ -36,7 +36,9 @@ export function linkNoteLine(id: string, line: NoteLine): void {
 
 /** `note` es la versión que la pantalla acaba de leer: manda si no hay nada en camino ni otra sabida. */
 export function openNoteLine(id: string, note: Note | null): NoteLine {
-  const line = lines.get(id) ?? { queue: Promise.resolve(), pending: 0, saved: note }
+  let line = lines.get(id)
+  // Un alta repetida puede acabar en otra nota: la original no comparte fila con ella.
+  if (!line || (note && line.saved && line.saved.id !== note.id)) line = { queue: Promise.resolve(), pending: 0, saved: note }
   if (line.pending === 0 || line.saved === null) line.saved = note
   linkNoteLine(id, line)
   return line

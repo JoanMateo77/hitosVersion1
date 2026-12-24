@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Note } from '@/lib/types'
-import { claimNoteSaves, isSendingNote, MAX_NOTE_LINES, openNoteLine } from './noteSaves'
+import { claimNoteSaves, isSendingNote, linkNoteLine, MAX_NOTE_LINES, openNoteLine } from './noteSaves'
 
 const note = (id: string) => ({ id }) as Note
 
@@ -28,5 +28,18 @@ describe('registro de guardados de notas', () => {
   it('una fila que aún no sabe qué hay en la base toma la nota que la pantalla leyó', () => {
     openNoteLine('n1', null).pending = 1
     expect(openNoteLine('n1', note('n1')).saved).toEqual(note('n1'))
+  })
+
+  it('si el alta repetida fue a otra nota, la original tiene su propia fila', () => {
+    const line = openNoteLine('original', null)
+    line.saved = note('copia')
+    linkNoteLine('copia', line)
+    line.pending = 1
+
+    const own = openNoteLine('original', note('original'))
+    expect(own).not.toBe(line)
+    expect(own.saved).toEqual(note('original'))
+    expect(openNoteLine('copia', note('copia'))).toBe(line)
+    expect(line.saved).toEqual(note('copia'))
   })
 })
