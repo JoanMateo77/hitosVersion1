@@ -10,6 +10,8 @@ async function listFiles(bucket: string, folder: string): Promise<string[]> {
   const files: string[] = []
   for (let offset = 0; ; offset += BATCH) {
     const { data, error } = await supabase.storage.from(bucket).list(folder, { limit: BATCH, offset })
+    // Un bucket que el servidor no tiene no guarda fotos; cualquier otro fallo sí detiene el borrado.
+    if (error && /bucket not found/i.test(error.message)) return files
     if (error) throw new Error(error.message)
     for (const entry of data) {
       const path = `${folder}/${entry.name}`

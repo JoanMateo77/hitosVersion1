@@ -5,7 +5,7 @@ type Bucket = 'avatars' | 'goal-covers'
 
 const files: Record<Bucket, Set<string>> = { avatars: new Set(), 'goal-covers': new Set() }
 const log: string[] = []
-const fail: { list?: Bucket; remove?: (path: string) => boolean; silent?: boolean; rpc?: boolean } = {}
+const fail: { missing?: Bucket; list?: Bucket; remove?: (path: string) => boolean; silent?: boolean; rpc?: boolean } = {}
 let uid: string | null = 'u1'
 let stored = new Map<string, string>()
 
@@ -13,6 +13,7 @@ let stored = new Map<string, string>()
 function bucket(id: Bucket) {
   return {
     list: async (prefix: string, { limit, offset }: { limit: number; offset: number }) => {
+      if (fail.missing === id) return { data: null, error: { message: 'Bucket not found' } }
       if (fail.list === id) return { data: null, error: { message: 'boom' } }
       const entries = new Map<string, string | null>()
       for (const path of [...files[id]].sort()) {
@@ -58,6 +59,7 @@ beforeEach(() => {
   files.avatars = new Set(['u1/avatar.jpg', 'u2/avatar.jpg'])
   files['goal-covers'] = new Set(['u1/g1-1.webp', 'u2/g9-1.webp'])
   log.length = 0
+  delete fail.missing
   delete fail.list
   delete fail.remove
   delete fail.silent
@@ -161,6 +163,12 @@ describe('deleteAccount', () => {
     await deleteAccount()
     expect(remaining()).toEqual(['u2/avatar.jpg', 'u2/g9-1.webp'])
     expect(log).toEqual(['remove:avatars', 'remove:goal-covers', 'rpc:delete_my_account', 'signOut'])
+  })
+
+  it('deletes the account when the cover bucket does not exist on the server', async () => {
+    fail.missing = 'goal-covers'
+    await deleteAccount()
+    expect(log).toEqual(['remove:avatars', 'rpc:delete_my_account', 'signOut'])
   })
 
   it('removes every page and every subfolder', async () => {
