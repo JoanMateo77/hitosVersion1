@@ -25,6 +25,7 @@ import {
   type RemovedItem,
 } from '@/domain/noteItems'
 import { clearNoteDraft, loadNoteDraft } from '@/lib/noteDraft'
+import { isSendingNote } from '@/lib/noteSaves'
 import { seedWizardDraft } from '@/lib/wizardDraft'
 import { todayISO } from '@/lib/date'
 import { Sheet } from '@/components/Sheet'
@@ -81,7 +82,10 @@ export function NoteSheet({
 
   // Si un guardado anterior de ESTA nota falló, se retoma lo que quedó escrito;
   // si la nota cambió desde entonces, decide la persona (`held`).
-  const [draft] = useState(() => loadNoteDraft(userId, note?.id ?? null, newGoalId))
+  // Una nota nueva que va en camino no se retoma: la hoja nueva la reemplazaría.
+  const [draft] = useState(() =>
+    loadNoteDraft(userId, note?.id ?? null, newGoalId, (d) => d.noteId === null && isSendingNote(d.draftId)),
+  )
   const [held, setHeld] = useState(() => (draft && note && isOutdatedDraft(draft, note) ? draft : null))
   const [recovered] = useState(() => (held ? null : draft))
   const [title, setTitle] = useState(recovered?.title ?? note?.title ?? '')

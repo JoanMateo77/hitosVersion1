@@ -144,9 +144,10 @@ export function loadNoteDraft(
   userId: string,
   noteId: string | null,
   newGoalId: string | null,
+  skip: (draft: NoteDraft) => boolean = () => false,
 ): NoteDraft | null {
   // De una nota nueva puede haber varios: primero el más reciente.
-  return readAll().filter((d) => isDraftOf(d, userId, noteId, newGoalId)).at(-1) ?? null
+  return readAll().filter((d) => isDraftOf(d, userId, noteId, newGoalId) && !skip(d)).at(-1) ?? null
 }
 
 /** Los de esa cuenta, del más reciente al más antiguo. */

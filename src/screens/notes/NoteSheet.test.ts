@@ -32,7 +32,7 @@ function leaveDraft(patch: Partial<NoteDraft>) {
   })
 }
 
-function open(note: Note) {
+function open(note: Note | null) {
   const props = { note, goals: [], onChange: () => {}, onRemove: () => {}, onClose: () => {} }
   const tree = createElement(MemoryRouter, null, createElement(AppProviders, null, createElement(NoteSheet, props)))
   return render(tree)
@@ -149,5 +149,35 @@ describe('borrador de una nota que no cambió', () => {
     expect(button('Recuperar texto')).toBeNull()
     await leave(view)
     expect(draft()).toBeNull()
+  })
+})
+
+describe('nota nueva con otra todavía enviándose', () => {
+  const write = (value: string) => fireEvent.change(editor(), { target: { value } })
+  const bodies = () => db.rows('notes').map((n) => n.body)
+
+  it('no ofrece el texto que va en camino, y quedan las dos notas', async () => {
+    const release = db.hold()
+    const first = open(null)
+    write('PRIMERA')
+    await leave(first)
+
+    const second = open(null)
+    expect(editor().value).toBe('')
+    write('SEGUNDA')
+    await leave(second)
+    release()
+    await wait()
+    expect(bodies().sort()).toEqual(['PRIMERA', 'SEGUNDA'])
+  })
+
+  it('si aquel envío falló, sí lo ofrece', async () => {
+    db.fail(OFFLINE)
+    const first = open(null)
+    write('PRIMERA')
+    await leave(first)
+
+    open(null)
+    expect(editor().value).toBe('PRIMERA')
   })
 })
