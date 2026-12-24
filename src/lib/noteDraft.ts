@@ -6,6 +6,10 @@ export const NOTE_DRAFT_KEY = 'logralo.note-draft-v1'
 /** Tope de borradores por cuenta; al pasarlo sale el más antiguo. */
 export const MAX_NOTE_DRAFTS = 20
 
+let draftSeq = 0
+/** Un uuid sirve además de id de la nota nueva; sin contexto seguro no hay randomUUID. */
+export const newDraftId = () => crypto.randomUUID?.() ?? `${Date.now()}-${++draftSeq}`
+
 /** Lo escrito en una nota y aún sin confirmar (noteId null = nota nueva). */
 export interface NoteDraft {
   /** Cuenta que lo escribió; null = formato anterior, aún sin asignar. */
@@ -143,6 +147,21 @@ export function loadNoteDraft(
 ): NoteDraft | null {
   // De una nota nueva puede haber varios: primero el más reciente.
   return readAll().filter((d) => isDraftOf(d, userId, noteId, newGoalId)).at(-1) ?? null
+}
+
+/** Los de esa cuenta, del más reciente al más antiguo. */
+export function listNoteDrafts(userId: string): NoteDraft[] {
+  return readAll().filter((d) => d.userId === userId).reverse()
+}
+
+/** El texto de una nota que ya no existe pasa a ser el de una nota nueva de `goalId`. */
+export function reassignNoteDraft(userId: string, noteId: string, goalId: string | null): boolean {
+  const draft = findNoteDraft(userId, { noteId, goalId: null })
+  if (!draft) return false
+  const moved = { ...draft, noteId: null, goalId, draftId: newDraftId(), baseUpdatedAt: undefined, sent: undefined }
+  if (!saveNoteDraft(moved)) return false
+  clearNoteDraft(userId, noteId, null)
+  return true
 }
 
 export function findNoteDraft(userId: string, slot: DraftSlot): NoteDraft | null {

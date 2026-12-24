@@ -1,5 +1,6 @@
 import type { NicheId, Note, NoteItem, NotePlace } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
+import { UserMessageError } from '@/lib/errors'
 
 interface NoteRow {
   id: string
@@ -33,6 +34,16 @@ function mapNote(row: NoteRow): Note {
   }
 }
 
+/** La nota que se quería cambiar ya no está. */
+export class NoteGoneError extends UserMessageError {
+  constructor() {
+    super('Esta nota se eliminó en otro dispositivo.')
+  }
+}
+
+/** `single()` sin ninguna fila. */
+const NO_ROWS = 'PGRST116'
+
 /** ¿El error de PostgREST es "esa tabla no existe"? (migración 0017 sin aplicar) */
 function isMissingTable(error: { code?: string } | null): boolean {
   return error?.code === '42P01' || error?.code === 'PGRST205'
@@ -54,6 +65,13 @@ export async function listNotes(userId: string): Promise<Note[]> {
   // lista vacía haría creer que no hay notas.
   if (error) throw failure(error)
   return (data as NoteRow[]).map(mapNote)
+}
+
+/** Lanza si no se pudo preguntar: eso no significa que la nota no exista. */
+export async function noteExists(id: string): Promise<boolean> {
+  const { data, error } = await supabase.from('notes').select('id').eq('id', id).maybeSingle()
+  if (error) throw failure(error)
+  return data !== null
 }
 
 export interface NewNoteInput {
@@ -96,6 +114,7 @@ async function patchNote(id: string, patch: Record<string, unknown>): Promise<No
     .eq('id', id)
     .select('*')
     .single()
+  if (error?.code === NO_ROWS) throw new NoteGoneError()
   if (error) throw failure(error)
   return mapNote(data as NoteRow)
 }

@@ -564,6 +564,10 @@
   flex-direction: column;
   gap: var(--s2);
 }
+.screen > .note-unsaved,
+.section-head ~ .note-unsaved {
+  margin-bottom: var(--s3);
+}
 .note-unsaved p {
   margin: 0;
 }

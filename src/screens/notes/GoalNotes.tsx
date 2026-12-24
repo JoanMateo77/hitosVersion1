@@ -9,6 +9,8 @@ import { notesForGoal } from '@/domain/notes'
 import { IconPlus } from '@/components/icons'
 import { NoteRow } from '@/screens/notes/NoteRow'
 import { NoteSheet } from '@/screens/notes/NoteSheet'
+import { NoteUnsavedText } from '@/screens/notes/NoteUnsavedText'
+import { useOrphanDraft } from '@/screens/notes/useOrphanDraft'
 import { useCardToggle } from '@/screens/notes/useCardToggle'
 import { useNoteQuickActions } from '@/screens/notes/useNoteQuickActions'
 import { noteErrorMessage } from '@/screens/notes/noteUi'
@@ -23,6 +25,7 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
   const { userId } = useSession()
   const [notes, setNotes] = useState<Note[]>([])
   const [goals, setGoals] = useState<Goal[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   // undefined = cerrada; null = nota nueva; Note = editar.
   const [open, setOpen] = useState<Note | null | undefined>(undefined)
@@ -38,6 +41,7 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
         if (!active) return
         setNotes(loadedNotes)
         setGoals(loadedGoals)
+        setLoaded(true)
         setLoadError(null)
       })
       .catch((err: unknown) => {
@@ -61,6 +65,8 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
   const { togglePin, setArchived } = useNoteQuickActions(upsert)
   const [swiped, setSwiped] = useState<string | null>(null)
 
+  const { orphan, recover, discard } = useOrphanDraft(loaded ? notes : null, open !== undefined, goalId)
+
   return (
     <div>
       <div className="section-head">
@@ -70,6 +76,14 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
         </button>
       </div>
       {loadError && <LoadError message={loadError} onRetry={() => setReload((n) => n + 1)} />}
+      {orphan && (
+        <NoteUnsavedText
+          deleted
+          draft={orphan}
+          onRecover={() => recover(goalId) && setOpen(null)}
+          onDiscard={discard}
+        />
+      )}
       {mine.length === 0 ? (
         !loadError && (
         <p className="small muted">Ideas, enlaces o pendientes de esta meta, a mano.</p>

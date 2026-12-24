@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import type { Note, NoteItem } from '@/lib/types'
-import { createNote, deleteNote, updateNote } from '@/services/notes'
+import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
 import { isBlankNote } from '@/domain/notes'
-import { clearNoteDraft, findNoteDraft, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { clearNoteDraft, findNoteDraft, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
 export interface Written {
@@ -19,9 +19,6 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 /** Espera tras la última tecla antes de guardar solo. */
 export const AUTOSAVE_MS = 800
 
-let draftSeq = 0
-/** Un uuid sirve además de id de la nota nueva; sin contexto seguro no hay randomUUID. */
-const newDraftId = () => crypto.randomUUID?.() ?? `${Date.now()}-${++draftSeq}`
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i
 
 /** Contenido listo para guardar: título vacío → null, lista sin renglones vacíos. */
@@ -201,11 +198,14 @@ export function useNoteSave({
   }
 
   /** Guardado que no espera nadie: si falla, el borrador ya está escrito. */
-  function persist(text: Written, keepBlank: boolean, onFail?: (rescued: boolean) => void) {
+  function persist(text: Written, keepBlank: boolean, onFail?: (rescued: boolean, gone: boolean) => void) {
     if (locked) return
-    ensureSaved(text, keepBlank).catch(() => {
+    ensureSaved(text, keepBlank).catch((err: unknown) => {
       setStatus('error')
-      onFail?.(draftStored.current)
+      const gone = err instanceof NoteGoneError
+      // Fuera de la lista, la pantalla ofrece el borrador como nota nueva.
+      if (gone && savedRef.current) onRemove(savedRef.current.id)
+      onFail?.(draftStored.current, gone)
     })
   }
 
@@ -257,14 +257,13 @@ export function useNoteSave({
       clearDraft()
       return
     }
-    persist(text, false, (rescued) =>
-      toast(
-        rescued
-          ? 'No pudimos guardar la nota. La recuperamos al abrirla de nuevo.'
-          : 'No pudimos guardar la nota y este navegador no permite conservar una copia.',
-        'warning',
-      ),
-    )
+    persist(text, false, (rescued, gone) => {
+      const lost = 'No pudimos guardar la nota y este navegador no permite conservar una copia.'
+      const kept = gone
+        ? 'Esa nota se eliminó en otro dispositivo. Puedes recuperar tu texto como nota nueva.'
+        : 'No pudimos guardar la nota. La recuperamos al abrirla de nuevo.'
+      toast(rescued ? kept : lost, 'warning')
+    })
   }
 
   const leaveRef = useRef(leave)
