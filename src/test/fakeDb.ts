@@ -42,6 +42,8 @@ export function createFakeDb() {
       let hit = rows(table).filter((row) => visible(row) && filters.every((f) => f(row)))
       if (op === 'insert') {
         const at = stamp()
+        if (rows(table).some((r) => r.id !== undefined && r.id === payload.id))
+          return { data: null, error: { code: '23505', message: 'duplicate key' } }
         const row = { id: `${table}-${++nextId}`, created_at: at, updated_at: at, ...DEFAULTS[table], ...payload }
         rows(table).push(row)
         hit = [row]

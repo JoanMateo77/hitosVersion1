@@ -57,6 +57,8 @@ export async function listNotes(userId: string): Promise<Note[]> {
 }
 
 export interface NewNoteInput {
+  /** Fijarlo hace repetible el alta: si ya se había creado, se actualiza. */
+  id?: string
   title?: string | null
   body: string
   items?: NoteItem[] | null
@@ -68,6 +70,7 @@ export async function createNote(userId: string, input: NewNoteInput): Promise<N
   const { data, error } = await supabase
     .from('notes')
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       user_id: userId,
       title: input.title ?? null,
       body: input.body,
@@ -77,9 +80,14 @@ export async function createNote(userId: string, input: NewNoteInput): Promise<N
     })
     .select('*')
     .single()
+  if (error?.code === DUPLICATE_KEY && input.id) {
+    return updateNote(input.id, { title: input.title ?? null, body: input.body, items: input.items ?? null })
+  }
   if (error) throw failure(error)
   return mapNote(data as NoteRow)
 }
+
+const DUPLICATE_KEY = '23505'
 
 async function patchNote(id: string, patch: Record<string, unknown>): Promise<Note> {
   const { data, error } = await supabase

@@ -7,7 +7,7 @@ import { NOTE_DRAFT_KEY, loadNoteDraft, saveNoteDraft } from '@/lib/noteDraft'
 import { AppProviders, toastText } from '@/test/providers'
 import { OFFLINE } from '@/test/fakeDb'
 import { listNotes } from '@/services/notes'
-import { AUTOSAVE_MS, useNoteSave, type Written } from './useNoteSave'
+import { AUTOSAVE_MS, isOutdatedDraft, useNoteSave, type Written } from './useNoteSave'
 
 const db = await vi.hoisted(async () => (await import('@/test/fakeDb')).createFakeDb())
 vi.mock('@/lib/supabase', () => ({ supabase: db.client }))
@@ -248,5 +248,111 @@ describe('sin conexión', () => {
     expect(toastText()).not.toContain('recuperamos')
     vi.unstubAllGlobals()
     view.unmount()
+  })
+})
+
+describe('con la red colgada', () => {
+  /** Escribe y deja pasar el guardado automático. */
+  async function type(sheet: ReturnType<typeof open>, body: string) {
+    sheet.rerender({ written: text(body) })
+    await wait(AUTOSAVE_MS)
+  }
+  const draft = () => loadNoteDraft('user-a', 'n1', null)
+
+  it('lo escrito queda guardado en la pestaña antes de que el servidor responda', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    const release = db.hold()
+    await type(sheet, 'sin respuesta')
+    expect(draft()).toMatchObject({ noteId: 'n1', body: 'sin respuesta' })
+
+    release()
+    await wait()
+    expect(draft()).toBeNull()
+  })
+
+  it('una nota nueva también, y al confirmarse no queda borrador', async () => {
+    const sheet = open()
+    const release = db.hold()
+    await type(sheet, 'idea')
+    expect(loadNoteDraft('user-a', null, null)?.body).toBe('idea')
+
+    release()
+    await wait()
+    expect(sessionStorage.getItem(NOTE_DRAFT_KEY)).toBeNull()
+  })
+
+  it('abrir y cerrar sin escribir no deja borrador', async () => {
+    const sheet = open({ note: await seedNote('intacta') })
+    db.hold()
+    sheet.unmount()
+    await wait()
+    expect(sessionStorage.getItem(NOTE_DRAFT_KEY)).toBeNull()
+  })
+
+  it('un guardado viejo que confirma tarde no borra el texto más nuevo ni lo deja en conflicto', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    const first = db.hold()
+    await type(sheet, 'uno')
+    const second = db.hold()
+    await type(sheet, 'uno dos')
+
+    first()
+    await wait()
+    expect(draft()?.body).toBe('uno dos')
+    expect(isOutdatedDraft(draft()!, (await listNotesNow())[0])).toBe(false)
+
+    second()
+    await wait()
+    expect(draft()).toBeNull()
+  })
+
+  /** La base ya aplicó el guardado, pero la respuesta no llega antes de recargar. */
+  function applied(body: string) {
+    Object.assign(db.rows('notes')[0], { body, updated_at: '2026-02-01T00:00:00Z' })
+  }
+  async function listNotesNow(): Promise<Note[]> {
+    db.hold()()
+    return listNotes('user-a')
+  }
+
+  it('si el guardado en vuelo sí llegó, recargar no pide elegir entre dos textos', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    db.hold()
+    await type(sheet, 'uno')
+    await type(sheet, 'uno dos')
+    applied('uno')
+    expect(isOutdatedDraft(draft()!, (await listNotesNow())[0])).toBe(false)
+  })
+
+  it('el guardado de una hoja ya cerrada no borra lo escrito al reabrir la nota', async () => {
+    const note = await seedNote('viejo')
+    const sheet = open({ note })
+    const first = db.hold()
+    sheet.rerender({ written: text('uno') })
+    sheet.unmount()
+    await wait()
+
+    const again = open({ note, written: text('uno'), recovered: true })
+    db.hold()
+    await type(again, 'uno dos')
+    first()
+    await wait()
+    expect(draft()?.body).toBe('uno dos')
+    expect(isOutdatedDraft(draft()!, (await listNotesNow())[0])).toBe(false)
+  })
+
+  it('reabrir una nota nueva cuya creación sí llegó no la duplica', async () => {
+    const sheet = open()
+    db.hold()
+    await type(sheet, 'idea')
+    const left = loadNoteDraft('user-a', null, null)!
+    db.seed('notes', { id: left.draftId, user_id: 'user-a', title: null, body: 'idea', items: null })
+
+    db.hold()()
+    const again = open({ written: text(left.body), recovered: true, draftId: left.draftId })
+    again.unmount()
+    await wait()
+    expect(bodies()).toEqual(['idea'])
+    expect(loadNoteDraft('user-a', null, null)).toBeNull()
   })
 })

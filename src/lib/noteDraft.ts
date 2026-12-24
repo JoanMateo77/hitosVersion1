@@ -1,4 +1,4 @@
-import type { NoteItem } from '@/lib/types'
+import type { Note, NoteItem } from '@/lib/types'
 
 /** Clave de los borradores de notas que no se pudieron guardar. */
 export const NOTE_DRAFT_KEY = 'logralo.note-draft-v1'
@@ -6,7 +6,7 @@ export const NOTE_DRAFT_KEY = 'logralo.note-draft-v1'
 /** Tope de borradores por cuenta; al pasarlo sale el más antiguo. */
 export const MAX_NOTE_DRAFTS = 20
 
-/** Lo escrito en una nota cuyo guardado falló (noteId null = nota nueva). */
+/** Lo escrito en una nota y aún sin confirmar (noteId null = nota nueva). */
 export interface NoteDraft {
   /** Cuenta que lo escribió; null = formato anterior, aún sin asignar. */
   userId: string | null
@@ -19,6 +19,8 @@ export interface NoteDraft {
   draftId?: string
   /** updatedAt de la nota sobre la que se escribió; sin él no se sabe si cambió después. */
   baseUpdatedAt?: string
+  /** Lo último enviado y sin confirmar: si la nota dice esto, el cambio es propio. */
+  sent?: Pick<Note, 'title' | 'body' | 'items'>
 }
 
 export function serializeNoteDraft(draft: NoteDraft): string {
@@ -32,6 +34,14 @@ function isItem(value: unknown): value is NoteItem {
 }
 
 const isNullableString = (v: unknown): v is string | null => v === null || typeof v === 'string'
+
+function readSent(value: unknown): NoteDraft['sent'] {
+  if (value == null || typeof value !== 'object') return undefined
+  const s = value as Record<string, unknown>
+  if (!isNullableString(s.title) || typeof s.body !== 'string') return undefined
+  if (s.items !== null && !Array.isArray(s.items)) return undefined
+  return { title: s.title, body: s.body, items: Array.isArray(s.items) ? s.items.filter(isItem) : null }
+}
 
 /** Valida un borrador campo por campo; cualquier cosa rara → null. */
 function readDraft(value: unknown): NoteDraft | null {
@@ -49,6 +59,7 @@ function readDraft(value: unknown): NoteDraft | null {
     items: Array.isArray(d.items) ? d.items.filter(isItem) : null,
     draftId: typeof d.draftId === 'string' ? d.draftId : undefined,
     baseUpdatedAt: typeof d.baseUpdatedAt === 'string' ? d.baseUpdatedAt : undefined,
+    sent: readSent(d.sent),
   }
 }
 
@@ -132,6 +143,10 @@ export function loadNoteDraft(
 ): NoteDraft | null {
   // De una nota nueva puede haber varios: primero el más reciente.
   return readAll().filter((d) => isDraftOf(d, userId, noteId, newGoalId)).at(-1) ?? null
+}
+
+export function findNoteDraft(userId: string, slot: DraftSlot): NoteDraft | null {
+  return readAll().find((d) => d.userId === userId && sameDraftSlot(d, slot)) ?? null
 }
 
 export function clearNoteDraft(userId: string, noteId: string | null, newGoalId: string | null, draftId?: string): void {
