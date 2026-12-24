@@ -16,6 +16,15 @@ export const MAX_NOTE_LINES = 50
 
 const lines = new Map<string, NoteLine>()
 let owner: string | null = null
+const openSheets = new Set<string>()
+
+/** Marca el borrador de una hoja abierta; devuelve cómo soltarlo al cerrarla. */
+export function holdDraft(draftId: string): () => void {
+  openSheets.add(draftId)
+  return () => void openSheets.delete(draftId)
+}
+
+export const isDraftOpen = (draftId: string): boolean => openSheets.has(draftId)
 
 /** La cuenta puede cambiar sin recargar: nada de la anterior sigue aquí. */
 export function claimNoteSaves(userId: string | null): void {

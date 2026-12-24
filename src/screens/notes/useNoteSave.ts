@@ -5,7 +5,7 @@ import type { Note, NoteItem } from '@/lib/types'
 import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
 import { isBlankNote, sameNoteText } from '@/domain/notes'
 import { clearNoteDraft, findNoteDraft, listNoteDrafts, MAX_SENT, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
-import { isSendingNote, linkNoteLine, openNoteLine } from '@/lib/noteSaves'
+import { holdDraft, isDraftOpen, isSendingNote, linkNoteLine, openNoteLine } from '@/lib/noteSaves'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
 export interface Written {
@@ -44,7 +44,7 @@ export function isOutdatedDraft(draft: NoteDraft, note: Note): boolean {
 export function reconcileNewDrafts(userId: string, notes: Note[]): void {
   for (const draft of listNoteDrafts(userId)) {
     const note = draft.noteId === null ? notes.find((n) => n.id === draft.draftId) : undefined
-    if (!note || isSendingNote(note.id)) continue
+    if (!note || isSendingNote(note.id) || isDraftOpen(note.id)) continue
     if (!sameNoteText(note, cleanContent(draft))) {
       if (findNoteDraft(userId, { noteId: note.id, goalId: null })) continue
       // Con la nota intacta se retoma solo; si la editaron, la persona elige.
@@ -102,6 +102,8 @@ export function useNoteSave({
   const fromDraft = useRef(recovered)
   const [firstKey] = useState(() => JSON.stringify(written))
   const touched = useRef(false)
+
+  useEffect(() => (draftId === undefined ? undefined : holdDraft(draftId)), [draftId])
 
   /** Dónde puede estar el borrador: el de la nota y, si nació aquí, el de "nota nueva". */
   function draftSlots() {

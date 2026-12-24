@@ -171,6 +171,17 @@ describe('borrador de «nota nueva» cuya nota ya está en la lista', () => {
     expect(db.rows('notes')).toMatchObject([{ id: ID, body: 'lo que seguía escribiendo' }])
   })
 
+  it('el de la hoja que ya está abierta se deja como está', async () => {
+    seedNote(ID)
+    left('lo que seguía escribiendo')
+    show(createElement(Notes), '/notas?nueva=nota')
+    await wait()
+
+    expect(editor().value).toBe('lo que seguía escribiendo')
+    expect(loadNoteDraft('user-a', null, null)?.body).toBe('lo que seguía escribiendo')
+    expect(loadNoteDraft('user-a', ID, null)).toBeNull()
+  })
+
   it('y si la nota se editó después, la persona elige', async () => {
     seedNote(ID)
     db.rows('notes')[0].updated_at = '2026-02-01T00:00:00Z'
