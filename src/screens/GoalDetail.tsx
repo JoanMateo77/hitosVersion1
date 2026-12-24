@@ -85,12 +85,14 @@ import { GoalCoach } from '@/components/coach/GoalCoach'
 import { WEEKDAY_SHORT } from '@/domain/weekdays'
 import { countLabel } from '@/lib/plural'
 
+const goalCacheKey = (userId: string, goalId: string) => `goal:${userId}:${goalId}`
+
 /**
  * Saca una meta borrada del cache de sesión: sin esto, /metas y Hoy la pintan
  * desde el cache hasta revalidar (y la conservan si la revalidación falla).
  */
 function forgetGoalInCache(userId: string, goalId: string) {
-  sessionCache.delete(`goal:${goalId}`)
+  sessionCache.delete(goalCacheKey(userId, goalId))
   sessionCache.delete(`today:${userId}:${todayISO()}`)
   const goalsKey = `goals:${userId}`
   const list = sessionCache.get<{ goals: Goal[] }>(goalsKey)
@@ -416,8 +418,8 @@ export function GoalDetail() {
   const goBack = () => (location.key === 'default' ? navigate('/metas') : navigate(-1))
 
   // Cache de sesión: al volver al detalle se pinta al instante lo último y se revalida
-  // por detrás (sin skeleton). Clave por meta; siempre se entra desde otra pantalla.
-  const cacheKey = `goal:${goalId ?? ''}`
+  // por detrás (sin skeleton). Clave por cuenta y meta; siempre se entra desde otra pantalla.
+  const cacheKey = goalCacheKey(userId, goalId ?? '')
   const cached = sessionCache.get<GoalSnapshot>(cacheKey)
 
   const [goal, setGoal] = useState<Goal | null>(cached?.goal ?? null)
