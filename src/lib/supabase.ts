@@ -2,7 +2,6 @@ import { createClient } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-// Sin claves, un valor VÁLIDO: createClient lanza con la URL vacía.
 const clientUrl = url || 'http://localhost:54321'
 
 /** Igual al valor por defecto de supabase-js: si cambia, se cierran todas las sesiones abiertas. */
