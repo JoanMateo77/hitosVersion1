@@ -1,3 +1,4 @@
+import { UserMessageError } from '@/lib/errors'
 import type { FocusMode, NicheId, Profile } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { listGoals } from '@/services/goals'
@@ -123,7 +124,7 @@ async function resizeToJpeg(file: File): Promise<Blob> {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image()
       el.onload = () => resolve(el)
-      el.onerror = () => reject(new Error('No pudimos leer esa imagen. Prueba con otro archivo.'))
+      el.onerror = () => reject(new UserMessageError('No pudimos leer esa imagen. Prueba con otro archivo.'))
       el.src = objectUrl
     })
     const scale = Math.min(1, AVATAR_MAX_PX / Math.max(img.width, img.height))
@@ -133,7 +134,7 @@ async function resizeToJpeg(file: File): Promise<Blob> {
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('No pudimos procesar la imagen en este navegador.')
+    if (!ctx) throw new UserMessageError('No pudimos procesar la imagen en este navegador.')
     // Fondo blanco: los PNG con transparencia no quedan negros al pasar a JPEG.
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, width, height)
@@ -141,7 +142,7 @@ async function resizeToJpeg(file: File): Promise<Blob> {
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, 'image/jpeg', AVATAR_JPEG_QUALITY),
     )
-    if (!blob) throw new Error('No pudimos procesar la imagen. Prueba con otra foto.')
+    if (!blob) throw new UserMessageError('No pudimos procesar la imagen. Prueba con otra foto.')
     return blob
   } finally {
     URL.revokeObjectURL(objectUrl)
@@ -155,7 +156,7 @@ async function resizeToJpeg(file: File): Promise<Blob> {
  */
 export async function uploadAvatar(userId: string, file: File): Promise<Profile> {
   if (!file.type.startsWith('image/')) {
-    throw new Error('El archivo debe ser una imagen (JPG, PNG…).')
+    throw new UserMessageError('El archivo debe ser una imagen (JPG, PNG…).')
   }
   const blob = await resizeToJpeg(file)
   const path = `${userId}/avatar.jpg`
@@ -216,7 +217,7 @@ export async function setDailyDigestTime(userId: string, time: string | null): P
     .single()
   if (error) {
     if (isMissingColumn(error)) {
-      throw new Error('Falta aplicar la migración 0017 para el recordatorio diario.')
+      throw new UserMessageError('Falta aplicar la migración 0017 para el recordatorio diario.')
     }
     throw new Error(error.message)
   }
@@ -239,7 +240,7 @@ export async function setFocusTimes(
     .single()
   if (error) {
     if (isMissingColumn(error)) {
-      throw new Error('Falta aplicar la migración 0023 para guardar los tiempos de enfoque.')
+      throw new UserMessageError('Falta aplicar la migración 0023 para guardar los tiempos de enfoque.')
     }
     throw new Error(error.message)
   }

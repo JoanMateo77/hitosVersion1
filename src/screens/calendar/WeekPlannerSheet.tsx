@@ -44,16 +44,19 @@ export function WeekPlannerSheet({
   const [known] = useState(() => new Map(tasks.map((t) => [t.id, t])))
   const ctxTasks = weekTasksForAi(tasks)
 
-  async function ask(message: string) {
-    if (pending || tasks.length === 0) return
+  /** Devuelve false si la IA no respondió. */
+  async function ask(message: string): Promise<boolean> {
+    if (pending || tasks.length === 0) return false
     setPending(true)
     setError(null)
     try {
       const ctx: WeekPlanContext = { today, days, tasks: ctxTasks, message }
       setProposal(await requestWeekPlan(ctx))
       setAccepted(new Map())
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No pudimos repartir tu semana ahora.')
+      return false
     } finally {
       setPending(false)
     }
@@ -127,7 +130,7 @@ export function WeekPlannerSheet({
             </button>
           )}
           <CoachComposer
-            onSend={(t) => void ask(t)}
+            onSend={ask}
             disabled={pending || saving !== null}
             maxLength={WEEK_MESSAGE_MAX}
             label="Algo a tener en cuenta"

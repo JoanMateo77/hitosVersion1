@@ -1,3 +1,5 @@
+import { useToast } from '@/app/toast'
+import { friendlyError } from '@/lib/errors'
 import { useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import { listGoals } from '@/services/goals'
@@ -35,6 +37,7 @@ const STATUS_BADGE: Partial<Record<GoalStatus, string>> = {
 export function Goals() {
   const { userId, profile, setProfile } = useSession()
   const navigate = useNavigate()
+  const { toast } = useToast()
 
   const { data, loading, error } = useCachedData(
     `goals:${userId}`,
@@ -52,8 +55,8 @@ export function Goals() {
     const next = profile.priorityGoalId === goal.id ? null : goal.id
     try {
       setProfile(await updatePriorityGoal(userId, next))
-    } catch {
-      /* no crítico */
+    } catch (err) {
+      toast(friendlyError(err, 'No se pudo cambiar tu meta principal.'), 'warning')
     }
   }
 

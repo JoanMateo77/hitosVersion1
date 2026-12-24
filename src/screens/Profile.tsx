@@ -1,3 +1,4 @@
+import { friendlyError } from '@/lib/errors'
 import { useEffect, useRef, useState, type ComponentType, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { useSession } from '@/app/session'
@@ -46,7 +47,6 @@ export function ProfileScreen() {
   const { userId, email, profile, setProfile } = useSession()
   const { toast } = useToast()
   const [signingOut, setSigningOut] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [push, setPush] = useState<'on' | 'off' | 'blocked' | 'unsupported' | 'loading'>('loading')
@@ -65,7 +65,7 @@ export function ProfileScreen() {
       setProfile(updated)
       toast('Foto actualizada', 'success')
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'No se pudo subir la foto.', 'warning')
+      toast(friendlyError(err, 'No se pudo subir la foto.'), 'warning')
     } finally {
       setUploading(false)
       // Permite volver a elegir el mismo archivo si el usuario reintenta.
@@ -84,7 +84,6 @@ export function ProfileScreen() {
   }, [])
 
   async function togglePush() {
-    setError(null)
     try {
       if (push === 'on') {
         setPush('off')
@@ -95,7 +94,7 @@ export function ProfileScreen() {
       }
     } catch (err) {
       setPush(await getPushState().catch(() => 'unsupported' as const))
-      setError(err instanceof Error ? err.message : 'No se pudo cambiar el recordatorio.')
+      toast(friendlyError(err, 'No se pudo cambiar el recordatorio.'), 'warning')
     }
   }
 
@@ -106,7 +105,6 @@ export function ProfileScreen() {
     preferredMoment?: PreferredMoment | null
     defaultSessionMinutes?: number
   }) {
-    setError(null)
     try {
       const updated = await updateRhythm(userId, {
         preferredMoment: patch.preferredMoment !== undefined ? patch.preferredMoment : profile.preferredMoment,
@@ -115,47 +113,44 @@ export function ProfileScreen() {
       })
       setProfile(updated)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar. Inténtalo de nuevo.')
+      if (patch.defaultSessionMinutes !== undefined) setMinutes(profile.defaultSessionMinutes ?? 25)
+      toast(friendlyError(err, 'No se pudo guardar. Inténtalo de nuevo.'), 'warning')
     }
   }
 
   async function saveFocusTimes(times: { focusMinutes: number; breakMinutes: number }) {
-    setError(null)
     try {
       setProfile(await setFocusTimes(userId, times))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudieron guardar los tiempos de enfoque.')
+      toast(friendlyError(err, 'No se pudieron guardar los tiempos de enfoque.'), 'warning')
     }
   }
 
   async function saveDigest(time: string | null) {
-    setError(null)
     try {
       setProfile(await setDailyDigestTime(userId, time))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el recordatorio diario.')
+      toast(friendlyError(err, 'No se pudo guardar el recordatorio diario.'), 'warning')
     }
   }
 
   async function handleSignOut() {
     setSigningOut(true)
-    setError(null)
     try {
       await signOut()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cerrar sesión. Inténtalo de nuevo.')
+      toast(friendlyError(err, 'No se pudo cerrar sesión. Inténtalo de nuevo.'), 'warning')
       setSigningOut(false)
     }
   }
 
   async function handleDelete() {
     setDeleting(true)
-    setError(null)
     try {
       await deleteAccount()
       // onAuthChange detecta el cierre de sesión y la app vuelve al login.
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo eliminar la cuenta.')
+      toast(friendlyError(err, 'No se pudo eliminar la cuenta.'), 'warning')
       setDeleting(false)
       setConfirmDelete(false)
     }
@@ -373,7 +368,7 @@ export function ProfileScreen() {
               <p className="small muted" style={{ margin: 0 }}>
                 Los recordatorios te avisan a la hora de cada sesión. En iPhone la solución toma 10
                 segundos: abre Lógralo en Safari, toca{' '}
-                <strong>Compartir → Añadir a pantalla de inicio</strong>, y ábrela desde ese icono —
+                <strong>Compartir → Agregar a inicio</strong>, y ábrela desde ese icono —
                 funciona como una app y los recordatorios se activan aquí mismo.
               </p>
               <p className="faint tiny" style={{ margin: 0 }}>
@@ -487,11 +482,6 @@ export function ProfileScreen() {
       </p>
       </div>
 
-      {error && (
-        <div className="alert alert--error" role="alert" style={{ marginTop: 'var(--s3)' }}>
-          {error}
-        </div>
-      )}
     </div>
   )
 }

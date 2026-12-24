@@ -19,6 +19,7 @@ import { formatDuration } from '@/domain/timeFormat'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { friendlyError } from '@/lib/errors'
 import { LoadingScreen } from '@/components/LoadingScreen'
+import { useWakeLock } from '@/hooks/useWakeLock'
 import { SessionRing } from '@/components/SessionRing'
 import { Disclosure } from '@/components/Disclosure'
 import { IconCheck, IconChevronLeft, IconPause, IconPlay, IconSkipForward } from '@/components/icons'
@@ -94,6 +95,7 @@ export function TaskFocus() {
 
   const running = Boolean(task?.focusStartedAt)
   const onBreak = !running && breakEndsAt !== null
+  useWakeLock(running)
 
   useEffect(() => {
     if (!running && !onBreak) return

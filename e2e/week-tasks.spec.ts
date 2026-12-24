@@ -10,6 +10,9 @@ import { mockSession, SESSION_STORAGE_KEY } from './fixtures/session'
 import { installMocks, newLog, type PageLog } from './mock'
 import { ROOT } from './paths'
 
+// Mañana y no un día fijo: con plazo hoy la tarea pasaría a la lista del día.
+const TOMORROW = new Intl.DateTimeFormat('es', { weekday: 'long' }).format(new Date(Date.now() + 86_400_000))
+
 const SHOTS = path.join(ROOT, 'docs/diseno/2026-12-01-tareas-semana/despues')
 
 async function open(page: Page, theme: 'claro' | 'oscuro' = 'claro'): Promise<PageLog> {
@@ -57,10 +60,10 @@ for (const viewport of [
     await week.getByRole('button', { name: 'Anotar una tarea para esta semana' }).click()
     const dialog = page.getByRole('dialog', { name: 'Anotar una tarea' })
     await expect(dialog.getByRole('textbox', { name: 'Tarea' })).toBeFocused()
-    await dialog.getByRole('textbox', { name: 'Tarea' }).fill('Renovar el SOAT 30 min jueves')
+    await dialog.getByRole('textbox', { name: 'Tarea' }).fill(`Renovar el SOAT 30 min ${TOMORROW}`)
     await expect(dialog.getByRole('button', { name: 'Quitar tiempo 30 min' })).toBeVisible()
     await expect(dialog.getByRole('radio', { name: 'Esta semana' })).toHaveAttribute('aria-checked', 'true')
-    await expect(dialog.getByText('Se anota para esta semana, 30 min, con plazo el jueves.')).toBeVisible()
+    await expect(dialog.getByText(`Se anota para esta semana, 30 min, con plazo el ${TOMORROW}.`)).toBeVisible()
     if (viewport.width === 390) {
       mkdirSync(SHOTS, { recursive: true })
       await settle(page)

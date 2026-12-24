@@ -1,3 +1,4 @@
+import { UserMessageError } from '@/lib/errors'
 import { supabase } from '@/lib/supabase'
 
 /**
@@ -39,9 +40,9 @@ export async function getPushState(): Promise<'on' | 'off' | 'blocked' | 'unsupp
 
 /** Pide permiso, suscribe el navegador y guarda la suscripción. */
 export async function enablePush(userId: string): Promise<void> {
-  if (!pushSupported() || !PUBLIC_KEY) throw new Error('Este navegador no soporta recordatorios.')
+  if (!pushSupported() || !PUBLIC_KEY) throw new UserMessageError('Este navegador no soporta recordatorios.')
   const permission = await Notification.requestPermission()
-  if (permission !== 'granted') throw new Error('Permiso de notificaciones rechazado.')
+  if (permission !== 'granted') throw new UserMessageError('Permiso de notificaciones rechazado.')
   const reg = await navigator.serviceWorker.ready
   const sub =
     (await reg.pushManager.getSubscription()) ??
@@ -51,7 +52,7 @@ export async function enablePush(userId: string): Promise<void> {
     }))
   const json = sub.toJSON()
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-    throw new Error('No se pudo registrar la suscripción.')
+    throw new UserMessageError('No se pudo registrar la suscripción.')
   }
   const { error } = await supabase.from('push_subscriptions').upsert(
     {

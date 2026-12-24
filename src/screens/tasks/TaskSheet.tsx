@@ -6,6 +6,7 @@ import type { TaskPatch } from '@/services/tasks'
 import { formatDuration } from '@/domain/timeFormat'
 import { addDays, parseISO, startOfWeek } from '@/lib/date'
 import { Sheet } from '@/components/Sheet'
+import { useDiscardGuard } from '@/hooks/useDiscardGuard'
 import { AreaColorPicker } from '@/screens/calendar/AreaColorPicker'
 import { IconClose, IconTimer } from '@/components/icons'
 import { spentLabel } from '@/domain/taskFocus'
@@ -104,6 +105,8 @@ export function TaskSheet({
   ]
   const customDue = draft.dueDate !== null && !dueChoices.some((c) => c.date === draft.dueDate)
   const customDuration = draft.durationMin !== null && !DURATIONS.includes(draft.durationMin)
+  const patch = diff(task, draft, monday)
+  const { guard, prompt } = useDiscardGuard(Object.keys(patch).length > 0 || !draft.title.trim())
   const isDone = task.status === 'done'
   const navigate = useNavigate()
   const spent = spentLabel(task.spentSeconds, task.durationMin)
@@ -111,14 +114,13 @@ export function TaskSheet({
   function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!draft.title.trim()) return
-    const patch = diff(task, draft, monday)
     if (Object.keys(patch).length === 0) onClose()
     else onSave(patch)
   }
 
   return (
-    <Sheet onClose={onClose} label="Tarea" as="form" onSubmit={submit}>
-      {(close) => (
+    <Sheet onClose={onClose} label="Tarea" as="form" onSubmit={submit} guard={guard}>
+      {(close, forceClose) => (
         <>
           <div className="row row--between">
             <h2 style={{ fontSize: 'var(--fs-lg)' }}>Tarea</h2>
@@ -214,6 +216,7 @@ export function TaskSheet({
 
           <AreaColorPicker title={draft.title} value={draft.area} onChange={(area) => set({ area })} />
 
+          {prompt(forceClose)}
           <button type="submit" className="btn btn--primary btn--block" disabled={!draft.title.trim()}>
             Guardar
           </button>

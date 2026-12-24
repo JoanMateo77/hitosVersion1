@@ -132,7 +132,7 @@ export function GoalCoach({
                   ))}
                 </div>
               )}
-              <CoachComposer onSend={(t) => void chat.send(t)} disabled={chat.pending} placeholder="Cuéntale cómo vas…" />
+              <CoachComposer onSend={chat.send} disabled={chat.pending} placeholder="Cuéntale cómo vas…" />
               <span className="tiny faint">El coach propone; ningún cambio se aplica sin tu sí.</span>
             </>
           )}

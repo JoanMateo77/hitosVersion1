@@ -6,6 +6,7 @@ import { listNotes } from '@/services/notes'
 import { useOnAppReturn } from '@/hooks/useOnAppReturn'
 import { listGoals } from '@/services/goals'
 import { searchNotes, visibleNotes, type NoteView } from '@/domain/notes'
+import { LoadError } from '@/components/LoadError'
 import { SkeletonList } from '@/components/Skeleton'
 import { IconArchive, IconChecklist, IconNote, IconPlus, IconSearch } from '@/components/icons'
 import { NicheIcon } from '@/components/NicheGlyph'
@@ -326,14 +327,7 @@ export function Notes() {
         </>
       )}
 
-      {loadError && (
-        <div className="alert alert--warn row row--between" role="alert">
-          <span>{loadError}</span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setReload((n) => n + 1)}>
-            Reintentar
-          </button>
-        </div>
-      )}
+      {loadError && <LoadError message={loadError} onRetry={() => setReload((n) => n + 1)} />}
 
       {notes === null && !loadError && <SkeletonList rows={3} />}
 

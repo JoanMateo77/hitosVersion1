@@ -130,6 +130,23 @@ export default defineConfig({
         globIgnores: ['e/**'],
         // Push: los handlers viven en un script aparte que convive con workbox.
         importScripts: ['push-sw.js'],
+        // Sin conexión la app conserva su letra en vez de caer a la del sistema.
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/fonts\.googleapis\.com\//,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'fonts-css' },
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.gstatic\.com\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'fonts-files',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 365 },
+            },
+          },
+        ],
       },
     }),
   ],

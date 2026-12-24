@@ -23,7 +23,8 @@ export function CoachComposer({
   label = 'Escríbele al coach',
   prefill = null,
 }: Readonly<{
-  onSend: (text: string) => void
+  /** Si promete `false`, no se pudo enviar y el texto vuelve al cuadro. */
+  onSend: (text: string) => void | Promise<boolean | void>
   /** Solo deshabilita el botón: el campo sigue usable mientras la IA responde. */
   disabled?: boolean
   placeholder?: string
@@ -48,8 +49,10 @@ export function CoachComposer({
   }, [prefill, maxLength])
   const submit = () => {
     if (!text.trim() || disabled) return
-    onSend(text)
     setText('')
+    void Promise.resolve(onSend(text)).then((sent) => {
+      if (sent === false) setText((current) => current || text)
+    })
   }
   const common = {
     'aria-label': label,

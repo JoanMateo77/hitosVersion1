@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import type { Goal, Habit, HabitCheck, HabitSkip, Milestone, Session } from '@/lib/types'
 import { listGoals } from '@/services/goals'
@@ -29,7 +29,7 @@ import { useCachedData } from '@/hooks/useCachedData'
 import { Disclosure } from '@/components/Disclosure'
 import { LoadingScreen } from '@/components/LoadingScreen'
 import { SkeletonList } from '@/components/Skeleton'
-import { IconCheck, IconFlame, IconMinus, IconProgress } from '@/components/icons'
+import { IconCheck, IconChevronLeft, IconFlame, IconMinus, IconProgress } from '@/components/icons'
 import { NicheGlyph } from '@/components/NicheGlyph'
 import type { Task } from '@/lib/types'
 import { listTasksForStats } from '@/services/taskFocus'
@@ -170,6 +170,10 @@ export function Progress() {
 
   return (
     <div className="screen">
+      <Link to="/perfil" className="back-link hide-on-desktop">
+        <IconChevronLeft size={18} />
+        Perfil
+      </Link>
       <header className="screen__header">
         <p className="muted small">Cómo vas avanzando</p>
         <h1 className="screen__title">Progreso</h1>

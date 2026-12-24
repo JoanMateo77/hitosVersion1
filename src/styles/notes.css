@@ -457,9 +457,11 @@
   color: var(--text);
   transition: border-color var(--dur-tap) var(--ease-out), transform var(--dur-tap) var(--ease-out);
 }
-.notes-capture__write:hover,
-.notes-capture__list:hover {
-  border-color: var(--focus-ring);
+@media (hover: hover) {
+  .notes-capture__write:hover,
+  .notes-capture__list:hover {
+    border-color: var(--focus-ring);
+  }
 }
 .notes-capture__write:active,
 .notes-capture__list:active {
@@ -675,8 +677,10 @@
   background: transparent;
   color: var(--text-muted);
 }
-.note-items__remove:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .note-items__remove:hover {
+    color: var(--text);
+  }
 }
 .note-items__grip {
   flex: none;
@@ -801,8 +805,10 @@
   font: inherit;
   transition: background-color var(--dur-tap) var(--ease-out), transform var(--dur-tap) var(--ease-out);
 }
-.note-tool:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .note-tool:hover {
+    background: var(--surface-2);
+  }
 }
 .note-tool:active {
   transform: scale(0.94);
@@ -860,8 +866,10 @@
   font-weight: 600;
   text-align: left;
 }
-.note-more__item:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .note-more__item:hover {
+    background: var(--surface-2);
+  }
 }
 .note-more__item--danger {
   color: var(--danger-text);

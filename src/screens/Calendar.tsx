@@ -17,6 +17,7 @@ import { habitDayRow, habitTogglePlan, habitWithDayTimes, habitsDueOn, skipSetOf
 import {
   createEvent,
   deleteEvent,
+  restoreEvent,
   listEventsInRange,
   setEventDone,
   updateEvent,
@@ -57,6 +58,7 @@ import type { DayOpExecutors } from '@/domain/dayOps'
 import {
   createTask as createTaskRow,
   deleteTask,
+  restoreTask,
   listTasksForAgenda,
   setTaskStatus,
   updateTask,
@@ -75,6 +77,7 @@ import { applyScheduleChange, listScheduleForGoal, listScheduleForUser } from '@
 import {
   createSpontaneousSession,
   deleteSession,
+  restoreSession,
   generateSessionsForDate,
   listSessionsInRange,
   setSessionPlannedTime,
@@ -99,7 +102,8 @@ import {
   startOfWeek,
   todayISO,
 } from '@/lib/date'
-import { LoadingScreen } from '@/components/LoadingScreen'
+import { LoadError } from '@/components/LoadError'
+import { SkeletonList } from '@/components/Skeleton'
 import {
   IconBack,
   IconCheck,
@@ -114,6 +118,8 @@ import { NicheIcon } from '@/components/NicheGlyph'
 import { useToast } from '@/app/toast'
 import { sessionCache } from '@/lib/sessionCache'
 import { useCacheMirror } from '@/hooks/useCacheMirror'
+import { useDiscardGuard } from '@/hooks/useDiscardGuard'
+import { useOnAppReturn } from '@/hooks/useOnAppReturn'
 import { WEEKDAY_ABBR } from '@/domain/weekdays'
 import { focusOnMount } from '@/lib/focus'
 
@@ -267,7 +273,6 @@ export function Calendar() {
   // block null = sesión espontánea (una sola fecha, sin recurrencia): se le pone
   // hora a esa sesión y se puede quitar. block presente = compromiso recurrente.
   const [timeSheet, setTimeSheet] = useState<{ goal: Goal; block: ScheduleBlock | null; session: Session | null } | null>(null)
-  const [ready, setReady] = useState(cached !== undefined)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<{
     event: CalendarEvent | null
@@ -306,15 +311,36 @@ export function Calendar() {
     const id = setInterval(() => setNow(new Date()), 60_000)
     return () => clearInterval(id)
   }, [])
-  // A qué rango pertenecen los datos actuales: al cambiar de mes sin recargar aún, evita
-  // reflejar datos del mes anterior bajo la clave del nuevo rango.
-  const loadedKeyRef = useRef<string | null>(cached !== undefined ? cacheKey : null)
+  // A qué rango pertenecen los datos en memoria. Uno que no lo cubre no se pinta:
+  // un día sin cargar se vería como un día vacío.
+  const [shown, setShown] = useState<{ key: string; from: string; to: string } | null>(
+    cached === undefined ? null : { key: cacheKey, from, to },
+  )
+  const ready = shown !== null && shown.from <= from && shown.to >= to
+  const [reloads, setReloads] = useState(0)
+  const reload = () => setReloads((n) => n + 1)
+  useOnAppReturn(reload)
 
   useEffect(() => {
     let active = true
+    function show(snap: CalSnapshot) {
+      setEvents(snap.events)
+      setGoals(snap.goals)
+      setBlocks(snap.blocks)
+      setSessions(snap.sessions)
+      setHabits(snap.habits)
+      setHabitChecks(snap.habitChecks)
+      setHabitOverrides(snap.habitOverrides)
+      setHabitSkips(snap.habitSkips)
+      setTasks(snap.tasks)
+      setWeekTasksAvailable(snap.weekTasksAvailable)
+      setShown({ key: cacheKey, from, to })
+    }
     async function load() {
       try {
         setError(null)
+        const known = sessionCache.get<CalSnapshot>(cacheKey)
+        if (known) show(known)
         const [evs, gs, blks, sess, habs, checks, ovr, skips, tks] = await Promise.all([
           listEventsInRange(userId, from, to),
           listGoals(userId),
@@ -328,32 +354,31 @@ export function Calendar() {
           listTasksForAgenda(userId, from, to).catch(() => ({ tasks: [] as Task[], available: false })),
         ])
         if (!active) return
-        setEvents(evs)
-        setGoals(gs)
-        setBlocks(blks)
-        setSessions(sess)
-        setHabits(habs)
-        setHabitChecks(checks)
-        setHabitOverrides(ovr)
-        setHabitSkips(skips)
-        setTasks(tks.tasks)
-        setWeekTasksAvailable(tks.available)
-        loadedKeyRef.current = cacheKey
+        show({
+          events: evs,
+          goals: gs,
+          blocks: blks,
+          sessions: sess,
+          habits: habs,
+          habitChecks: checks,
+          habitOverrides: ovr,
+          habitSkips: skips,
+          tasks: tks.tasks,
+          weekTasksAvailable: tks.available,
+        })
       } catch (err) {
         if (active) setError(friendlyError(err, 'No se pudo cargar tu agenda.'))
-      } finally {
-        if (active) setReady(true)
       }
     }
     void load()
     return () => {
       active = false
     }
-  }, [userId, from, to, cacheKey])
+  }, [userId, from, to, cacheKey, reloads])
 
   // Refleja al cache lo mostrado (incluidos cambios optimistas), solo cuando los datos
   // corresponden al rango actual, para que al volver a la agenda se pinte al instante.
-  useCacheMirror(cacheKey, ready && !error && loadedKeyRef.current === cacheKey, {
+  useCacheMirror(cacheKey, shown?.key === cacheKey, {
     events,
     goals,
     blocks,
@@ -507,12 +532,26 @@ export function Calendar() {
     void changeTask(task, { planDate: day }, () => updateTask(task.id, { planDate: day }), 'No se pudo mover la tarea.')
   }
 
+  /** Aviso de algo quitado con "Deshacer"; si no se puede devolver, lo dice. */
+  function toastUndo(message: string, bringBack: () => Promise<void>) {
+    toast(message, 'default', {
+      action: {
+        label: 'Deshacer',
+        onAction: () =>
+          void bringBack().catch((err: unknown) => toast(friendlyError(err, 'No se pudo deshacer.'), 'warning')),
+      },
+    })
+  }
+
   async function removeTask(task: Task) {
     setOpenTaskId(null)
     setTasks((prev) => prev.filter((x) => x.id !== task.id))
     try {
       await deleteTask(task.id)
-      toast('Tarea eliminada.')
+      toastUndo('Tarea eliminada.', async () => {
+        const back = await restoreTask(task)
+        setTasks((prev) => [...prev, back])
+      })
     } catch (err) {
       setTasks((prev) => [...prev, task])
       toast(friendlyError(err, 'No se pudo eliminar la tarea.'))
@@ -662,7 +701,10 @@ export function Calendar() {
     setSessions((prev) => prev.filter((sx) => sx.id !== removed.id))
     try {
       await deleteSession(removed.id)
-      toast('Sesión quitada.', 'success')
+      toastUndo('Sesión quitada.', async () => {
+        const back = await restoreSession(removed)
+        setSessions((prev) => [...prev, back])
+      })
     } catch {
       setSessions((prev) => [...prev, removed])
       toast('No se pudo quitar la sesión.')
@@ -988,7 +1030,10 @@ export function Calendar() {
     await deleteEvent(current.id)
     setEvents((prev) => prev.filter((e) => e.id !== current.id))
     setEditing(null)
-    toast('Evento borrado.')
+    toastUndo('Evento borrado.', async () => {
+      const back = await restoreEvent(current)
+      setEvents((prev) => [...prev, back])
+    })
   }
 
   // Orientación temporal del día seleccionado (vista día y panel de día del mes):
@@ -1086,14 +1131,10 @@ export function Calendar() {
         </fieldset>
       </div>
 
-      {ready && error && (
-        <div className="alert alert--error" style={{ marginBottom: 'var(--s4)' }}>
-          {error}
-        </div>
-      )}
+      {error && <LoadError message={error} onRetry={reload} />}
 
-      {!ready && <LoadingScreen error={error ?? undefined} />}
-      {ready && view === 'month' && (
+      {!ready && !error && view !== 'month' && <SkeletonList rows={4} />}
+      {view === 'month' && (
         <div className="cal-month">
           <div className="cal-month__grid">
             <div className="cal-grid" style={{ marginBottom: 'var(--s2)' }}>
@@ -1105,13 +1146,13 @@ export function Calendar() {
             </div>
             <div className="cal-grid">
               {grid.flat().map((day) => {
-                const evs = eventsByDate.get(day) ?? []
+                const evs = ready ? (eventsByDate.get(day) ?? []) : []
                 const cls = ['cal-cell']
                 if (!inSameMonth(day, anchor)) cls.push('cal-cell--out')
                 if (isToday(day)) cls.push('cal-cell--today')
                 if (day === selected) cls.push('cal-cell--selected')
                 const deadlines = deadlinesByDate.get(day) ?? []
-                const sessionCount = daySessions(day).length
+                const sessionCount = ready ? daySessions(day).length : 0
                 const hasOther = evs.length > 0 || habitsDueOn(habits, day, habitSkipSet).length > 0
                 const dots = monthDots({ sessions: sessionCount, deadline: deadlines[0]?.area ?? null })
                 return (
@@ -1146,7 +1187,8 @@ export function Calendar() {
               {formatWeekday(selected)}
               {isToday(selected) && <span className="ag-today">Hoy</span>}
             </p>
-            <DayAgenda {...dayProps(selected)} />
+            {ready && <DayAgenda {...dayProps(selected)} />}
+            {!ready && !error && <SkeletonList rows={3} />}
           </div>
         </div>
       )}
@@ -1261,8 +1303,9 @@ export function Calendar() {
               onQuickAdd={async (title, time) => {
                 try {
                   await quickAddPlanItem(it.goal.id, blockSheet.day, title, time)
-                } catch {
-                  toast('No se pudo agregar al plan.')
+                } catch (err) {
+                  toast(friendlyError(err, 'No se pudo agregar al plan.'), 'warning')
+                  throw err
                 }
               }}
               onOpenSession={(s) => {
@@ -1539,6 +1582,8 @@ function BlockSheet({
       await onQuickAdd(clean, time || null)
       setTitle('')
       setTime('')
+    } catch {
+      // Ya lo avisó quien guarda; aquí solo importa no borrar lo escrito.
     } finally {
       setAdding(false)
       // El foco se queda en el input: meter cinco cosas seguidas debe fluir.
@@ -1703,6 +1748,8 @@ function ReorganizeSheet({
   const dirty =
     sessions.some(sessionChanged) || habitRows.some(habitChanged) || events.some(eventChanged)
 
+  const { guard, prompt } = useDiscardGuard(dirty && !saving)
+
   /**
    * Aplica solo lo modificado, en secuencia. Al primer error se detiene: el
    * de migración pendiente (`missing-column`) muestra SU mensaje una vez; los
@@ -1753,8 +1800,8 @@ function ReorganizeSheet({
   }
 
   return (
-    <Sheet onClose={onClose} label={`Reorganizar el ${formatWeekday(day)}`}>
-      {(close) => (
+    <Sheet onClose={onClose} label={`Reorganizar el ${formatWeekday(day)}`} guard={guard}>
+      {(close, forceClose) => (
         <>
           <div className="row row--between">
             <h2 style={{ fontSize: 'var(--fs-lg)' }}>Reorganizar el {formatWeekday(day)}</h2>
@@ -1856,11 +1903,12 @@ function ReorganizeSheet({
             </div>
           )}
 
+          {prompt(forceClose)}
           {!empty && (
             <button
               className="btn btn--primary btn--block"
               disabled={!dirty || saving}
-              onClick={() => void save(close)}
+              onClick={() => void save(forceClose)}
             >
               {saving ? 'Guardando…' : 'Guardar cambios'}
             </button>
@@ -2073,6 +2121,18 @@ function EventEditor({
   })
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const current = [title, eventDate, allDay, startTime, endTime, goalId, notes, area]
+  const original = [
+    initial?.title ?? '',
+    initial?.date ?? date,
+    initial?.allDay ?? !presetStart,
+    initial ? (initial.startTime ?? '') : (presetStart ?? ''),
+    initial ? (initial.endTime ?? '') : (presetEnd ?? ''),
+    initial?.goalId ?? '',
+    initial?.notes ?? '',
+    DAY_AREAS.includes(initial?.area as DayArea) ? initial?.area : null,
+  ]
+  const { guard, prompt } = useDiscardGuard(!saving && current.some((value, i) => value !== original[i]))
   // Cerrar a propósito (✕, fondo, Escape, arrastre) tira el borrador: lo corre
   // la hoja cuando termina su animación de salida.
   function discardDraft() {
@@ -2120,7 +2180,7 @@ function EventEditor({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!canSave) return
+    if (!canSave || saving) return
     setSaving(true)
     setErr(null)
     onSubmit({
@@ -2158,8 +2218,9 @@ function EventEditor({
       label={initial ? 'Editar evento' : 'Nuevo evento'}
       as="form"
       onSubmit={handleSubmit}
+      guard={guard}
     >
-      {(close) => (
+      {(close, forceClose) => (
         <>
           <div className="row row--between">
             <h2 style={{ fontSize: 'var(--fs-lg)' }}>{initial ? 'Editar evento' : 'Nuevo evento'}</h2>
@@ -2177,7 +2238,7 @@ function EventEditor({
             maxLength={200}
             autoCapitalize="sentences"
             autoCorrect="on"
-            enterKeyHint="next"
+            enterKeyHint="done"
             inputMode="text"
           />
 
@@ -2270,6 +2331,7 @@ function EventEditor({
 
           {err && <div className="alert alert--error">{err}</div>}
 
+          {prompt(forceClose)}
           <button className="btn btn--primary btn--block" type="submit" disabled={!canSave || saving}>
             {eventSaveLabel(saving, initial !== null)}
           </button>

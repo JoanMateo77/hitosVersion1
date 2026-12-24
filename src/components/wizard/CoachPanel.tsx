@@ -186,8 +186,8 @@ export function CoachPanel({
   function sendChat(text: string) {
     // Con una pregunta abierta, lo que la persona escribe es su respuesta.
     if (phase.kind === 'asking') return answer(text.trim())
-    void chat.send(text)
     if (!inlineThread) onOpenChat()
+    return chat.send(text)
   }
 
   return (

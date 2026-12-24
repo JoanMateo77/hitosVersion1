@@ -209,6 +209,8 @@ export function Review() {
   const total = goals.length
   const goal = goals[index]
 
+  // Sin esto, un fallo de carga se leería como "nada para revisar".
+  if (error && total === 0) return <LoadingScreen error={error} />
   if (total === 0) return <ReviewEmpty onHome={() => navigate('/')} />
 
   if (!goal) {

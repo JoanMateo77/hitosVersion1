@@ -238,6 +238,31 @@ export async function deleteTask(taskId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+/** Deshacer un borrado: vuelve a insertar la misma tarea (mismo id y fechas). */
+export async function restoreTask(task: Task): Promise<Task> {
+  const row: Record<string, unknown> = {
+    id: task.id,
+    user_id: task.userId,
+    goal_id: task.goalId,
+    title: task.title,
+    plan_date: task.planDate,
+    source: task.source,
+    status: task.status,
+    created_at: task.createdAt,
+    done_at: task.doneAt,
+  }
+  // Solo las que traen valor: en una base sin las migraciones 0022 y 0023 esas columnas no existen.
+  if (task.area) row.area = task.area
+  if (task.weekStart) row.week_start = task.weekStart
+  if (task.startTime) row.start_time = task.startTime
+  if (task.durationMin) row.duration_min = task.durationMin
+  if (task.dueDate) row.due_date = task.dueDate
+  if (task.spentSeconds) row.spent_seconds = task.spentSeconds
+  const { data, error } = await supabase.from('tasks').insert(row).select('*').single()
+  if (error) throw new Error(error.message)
+  return mapTask(data as TaskRow)
+}
+
 /** Fecha (ISO) de la última acción completada por meta. Para alertas de olvido. */
 export async function lastDoneByGoal(userId: string): Promise<Map<string, string>> {
   const { data, error } = await supabase

@@ -1,3 +1,4 @@
+import { LoadError } from '@/components/LoadError'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSession } from '@/app/session'
 import type { Goal, Note } from '@/lib/types'
@@ -68,14 +69,7 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
           <IconPlus size={16} /> Nota
         </button>
       </div>
-      {loadError && (
-        <div className="alert alert--warn row row--between" role="alert">
-          <span>{loadError}</span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setReload((n) => n + 1)}>
-            Reintentar
-          </button>
-        </div>
-      )}
+      {loadError && <LoadError message={loadError} onRetry={() => setReload((n) => n + 1)} />}
       {mine.length === 0 ? (
         !loadError && (
         <p className="small muted">Ideas, enlaces o pendientes de esta meta, a mano.</p>

@@ -155,6 +155,8 @@ export interface LaterItem {
   area?: NicheId
   /** Tarea cuyo plazo es hoy o ya pasó. */
   urgent?: boolean
+  /** Sesión cerrada con "hoy no pude": resuelta, pero no hecha. */
+  missed?: boolean
 }
 
 const KIND_ORDER: Record<LaterItemKind, number> = { session: 0, habit: 1, event: 2, task: 3 }
@@ -178,13 +180,16 @@ interface LaterTodayInput {
 
 function sessionItem({ session, goalTitle }: { session: Session; goalTitle: string }): LaterItem {
   const span = sessionSpan(session.plannedTime, session.targetKind, session.targetValue)
+  const missed = session.status === 'missed'
+  const when = span.start ? rangeLabel(span.start, span.end) : formatCommitted(session)
   return {
     kind: 'session',
     id: session.id,
     title: `Sesión · ${goalTitle}`,
-    subtitle: span.start ? rangeLabel(span.start, span.end) : formatCommitted(session),
+    subtitle: missed ? 'No pude' : when,
     startMin: session.plannedTime ? timeToMinutes(session.plannedTime) : null,
-    done: session.status === 'done' || session.status === 'partial' || session.status === 'missed',
+    done: session.status === 'done' || session.status === 'partial' || missed,
+    ...(missed ? { missed } : {}),
   }
 }
 

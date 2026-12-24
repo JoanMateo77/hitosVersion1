@@ -128,6 +128,25 @@ export async function deleteEvent(id: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+/** Deshacer un borrado: vuelve a insertar el mismo evento (mismo id y fechas). */
+export async function restoreEvent(e: CalendarEvent): Promise<CalendarEvent> {
+  const { data, error } = await supabase
+    .from('events')
+    .insert({
+      id: e.id,
+      user_id: e.userId,
+      ...toRow({ ...e, area: undefined }),
+      created_at: e.createdAt,
+      // Solo con valor: sin las migraciones 0014 y 0022 estas columnas no existen.
+      ...(e.doneAt ? { done_at: e.doneAt } : {}),
+      ...(e.area ? { area: e.area } : {}),
+    })
+    .select('*')
+    .single()
+  if (error) throw new Error(error.message)
+  return mapEvent(data as EventRow)
+}
+
 /**
  * Minutos agendados por meta en un rango, sumando solo eventos CON horario que
  * estén ligados a una meta (Sección 4.2: "esta semana le dedicaste X a tu meta").

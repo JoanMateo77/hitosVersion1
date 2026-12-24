@@ -9,7 +9,7 @@ import { Disclosure } from '@/components/Disclosure'
 import { Hint } from '@/components/Hint'
 import { HabitIcon } from '@/components/HabitIcon'
 import { NicheIcon } from '@/components/NicheGlyph'
-import { IconBriefcase, IconCalendar, IconCheck, IconChevronRight, IconClock, IconFlame, IconPlus } from '@/components/icons'
+import { IconBriefcase, IconCalendar, IconCheck, IconChevronRight, IconClock, IconClose, IconFlame, IconPlus } from '@/components/icons'
 
 function laterGlyph(kind: LaterItem['kind']) {
   if (kind === 'session') return <IconBriefcase size={15} />
@@ -52,7 +52,7 @@ interface SessionActionsProps {
 
 /**
  * Una sesión (25 min, 1 h…) no se cierra con un toque: se abre y se cumple con
- * el cronómetro. Hecha: check fijo y "Deshacer"; parcial: "Retomar".
+ * el cronómetro. Hecha o "no pude": "Deshacer"; parcial: "Retomar".
  */
 function SessionActions({ item, session, onResume, onReopen, onOpen }: Readonly<SessionActionsProps>) {
   return (
@@ -62,14 +62,17 @@ function SessionActions({ item, session, onResume, onReopen, onOpen }: Readonly<
           Retomar
         </button>
       )}
-      {session.status === 'done' && (
+      {(session.status === 'done' || session.status === 'missed') && (
         <button type="button" className="btn--link today-item__link" onClick={() => onReopen(session)}>
           Deshacer
         </button>
       )}
       {item.done ? (
-        <span className="today-item__check today-item__check--done today-item__check--static" aria-hidden="true">
-          <IconCheck size={14} />
+        <span
+          className={`today-item__check today-item__check--static${item.missed ? ' today-item__check--missed' : ' today-item__check--done'}`}
+          aria-hidden="true"
+        >
+          {item.missed ? <IconClose size={14} /> : <IconCheck size={14} />}
         </span>
       ) : (
         <button
@@ -106,7 +109,7 @@ function LaterRow({ item, lookup }: Readonly<{ item: LaterItem; lookup: LaterLoo
   const habit = item.kind === 'habit' ? lookup.habitOf(item.id) : undefined
   const goal = session ? lookup.goalOf(session.goalId) : undefined
   return (
-    <li className={`today-item${item.done ? ' today-item--done' : ''}`} data-drag-row={item.kind === 'task' ? '' : undefined}>
+    <li className={`today-item${item.done && !item.missed ? ' today-item--done' : ''}`} data-drag-row={item.kind === 'task' ? '' : undefined}>
       {item.kind === 'task' && !item.done && lookup.dragHandle && <DragHandle {...lookup.dragHandle(item.id)} />}
       <ItemGlyph item={item} habit={habit} goal={goal} />
       {item.kind === 'task' ? (
@@ -226,7 +229,7 @@ export function LaterSection({
       </ul>
 
       {done.length > 0 && (
-        <Disclosure summary={`Hecho hoy · ${done.length}`}>
+        <Disclosure summary={`${done.some((i) => i.missed) ? 'Cerrado hoy' : 'Hecho hoy'} · ${done.length}`}>
           <ul className="today-list">{laterRows(done, lookup)}</ul>
           {hasPartialSession && (
             <Hint id="session-partial-2026-06">

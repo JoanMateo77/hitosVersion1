@@ -202,6 +202,8 @@ export function SwipeRow({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onClickCapture={handleClickCapture}
+        // Con ratón, el navegador arrastraría el enlace de la fila y cancelaría el gesto.
+        onDragStart={(event) => event.preventDefault()}
       >
         {children}
       </div>

@@ -3,6 +3,7 @@ import type { Goal, Habit } from '@/lib/types'
 import type { HabitDraft } from '@/screens/habits/habitDraft'
 import { Sheet } from '@/components/Sheet'
 import { createHabit, updateHabit } from '@/services/habits'
+import { useDiscardGuard } from '@/hooks/useDiscardGuard'
 import { friendlyError } from '@/lib/errors'
 import { useToast } from '@/app/toast'
 import { SheetStepIdentity } from '@/screens/habits/SheetStepIdentity'
@@ -115,6 +116,10 @@ export function HabitSheet({
     if (over.title !== undefined && over.title.trim().length > 0) setInvalidName(false)
   }
 
+  // El arreglo de días y el de horas se rehacen al tocarlos: se compara el contenido.
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || reminders !== initial.times.length > 0
+  const { guard, prompt } = useDiscardGuard(dirty && !saving)
+
   const editing = mode === 'edit'
   const title = editing ? 'Editar hábito' : 'Nuevo hábito'
   const cta = ctaLabel(step, editing)
@@ -158,8 +163,8 @@ export function HabitSheet({
   }
 
   return (
-    <Sheet onClose={onClose} label={title} panelClassName="hsheet-panel">
-      {(close) => (
+    <Sheet onClose={onClose} label={title} panelClassName="hsheet-panel" guard={guard}>
+      {(close, forceClose) => (
         // El marco publica el color de identidad del borrador (--hab-a) para
         // que la hoja tome el color del hábito que se está creando.
         <div className="hsheet-frame" data-color={draft.color}>
@@ -205,6 +210,7 @@ export function HabitSheet({
           </div>
 
           <div className="hsheet-foot">
+            {prompt(forceClose)}
             {error && (
               <p className="hsheet-error" role="alert">
                 {error}
@@ -214,7 +220,7 @@ export function HabitSheet({
               type="button"
               className="hsheet-cta"
               disabled={saving}
-              onClick={() => (step < 3 ? goNext() : void save(close))}
+              onClick={() => (step < 3 ? goNext() : void save(forceClose))}
             >
               {saving ? 'Guardando…' : cta}
             </button>

@@ -128,7 +128,7 @@ export function DayPlannerSheet({
 
           <div className="stack stack--sm" data-tour="ia-composer">
             <CoachComposer
-              onSend={(t) => void planner.send(t)}
+              onSend={planner.send}
               // Ni mientras guarda: un mensaje nuevo cambiaría el borrador ya guardado.
               disabled={planner.pending || planner.saving || planner.applied}
               multiline
@@ -241,9 +241,10 @@ function QuestionCard({ question, planner }: Readonly<{ question: DayQuestion; p
       </div>
       {free && (
         <CoachComposer
-          onSend={(t) => {
-            setFree(false)
-            void planner.send(`${question.text} ${t}`)
+          onSend={async (t) => {
+            const sent = await planner.send(`${question.text} ${t}`)
+            if (sent) setFree(false)
+            return sent
           }}
           disabled={planner.pending}
           label={`Tu respuesta: ${question.text}`}

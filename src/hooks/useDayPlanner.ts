@@ -115,7 +115,8 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, week, ex
       // Ni mientras guarda ni ya aplicado: el borrador dejaría de ser lo guardado.
       if (!clean || pending || saving || done) return false
       const history = messagesRef.current.map((m) => ({ role: m.role, text: m.text }))
-      setMessages((prev) => [...prev, { id: nextId(), role: 'user', text: clean }])
+      const mine = { id: nextId(), role: 'user' as const, text: clean }
+      setMessages((prev) => [...prev, mine])
       setPending(true)
       setError(null)
       try {
@@ -139,6 +140,8 @@ export function useDayPlanner({ date, nowMin, baseItems, habits, goals, week, ex
         setMessages((prev) => [...prev, { id: nextId(), role: 'coach', text: reply.reply }])
         return true
       } catch (err) {
+        // El mensaje vuelve al cuadro de texto: en el hilo parecería enviado.
+        setMessages((prev) => prev.filter((m) => m.id !== mine.id))
         setError(err instanceof Error ? err.message : 'No pudimos organizar tu día ahora.')
         return false
       } finally {

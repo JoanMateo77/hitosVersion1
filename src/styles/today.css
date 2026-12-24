@@ -611,7 +611,7 @@
 .today-item__check::after {
   content: '';
   position: absolute;
-  inset: -9px;
+  inset: -11px;
 }
 .today-item__check:active {
   transform: scale(0.86);
@@ -620,6 +620,12 @@
   background: var(--state-ok);
   border-color: var(--state-ok);
   color: var(--state-ok-ink);
+}
+/* "Hoy no pude": resuelta sin festejo ni reproche. */
+.today-item__check--missed {
+  border-color: transparent;
+  background: var(--surface-2);
+  color: var(--text-muted);
 }
 /* Sesión hecha: el check es solo estado (se deshace con el enlace, no con un toque). */
 .today-item__check--static {
@@ -641,7 +647,7 @@
 .today-item__open::after {
   content: '';
   position: absolute;
-  inset: -9px;
+  inset: -11px;
 }
 
 /* ---- Tus metas fijadas --------------------------------------------------- */

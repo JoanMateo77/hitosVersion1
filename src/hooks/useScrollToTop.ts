@@ -45,9 +45,11 @@ export function useScrollToTop() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
 
-  useEffect(() => {
+  // De layout: deja de escuchar antes del salto al inicio de la pantalla nueva,
+  // que si no se guardaría como la posición de la que se deja.
+  useLayoutEffect(() => {
     const save = () => positions.set(key, window.scrollY)
-    save()
+    if (!positions.has(key)) save()
     window.addEventListener('scroll', save, { passive: true })
     return () => window.removeEventListener('scroll', save)
   }, [key])

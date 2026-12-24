@@ -174,6 +174,16 @@ export function finishSession(
   })
 }
 
+/** Guarda el contador de una sesión en curso; si ya se cerró, no pisa el resultado. */
+export async function saveSessionCount(sessionId: string, value: number): Promise<void> {
+  const { error } = await supabase
+    .from('sessions')
+    .update({ actual_value: value })
+    .eq('id', sessionId)
+    .eq('status', 'running')
+  if (error) throw new Error(error.message)
+}
+
 /** Diario de avances: guarda qué lograste en una sesión (texto corto, opcional). */
 export function setSessionAccomplishment(
   sessionId: string,
@@ -322,6 +332,35 @@ export function setSessionPlannedTime(sessionId: string, time: string | null): P
 export async function deleteSession(sessionId: string): Promise<void> {
   const { error } = await supabase.from('sessions').delete().eq('id', sessionId)
   if (error) throw new Error(error.message)
+}
+
+/** Deshacer "Quitar esta sesión": vuelve a insertar la misma fila. */
+export async function restoreSession(s: Session): Promise<Session> {
+  const { data, error } = await supabase
+    .from('sessions')
+    .insert({
+      id: s.id,
+      goal_id: s.goalId,
+      user_id: s.userId,
+      schedule_id: s.scheduleId,
+      session_date: s.date,
+      target_kind: s.targetKind,
+      target_value: s.targetValue,
+      unit: s.unit,
+      planned_time: s.plannedTime,
+      started_at: s.startedAt,
+      ended_at: s.endedAt,
+      actual_value: s.actualValue,
+      status: s.status,
+      paused_at: s.pausedAt,
+      paused_total_seconds: s.pausedTotalSeconds,
+      accomplishment: s.accomplishment,
+      created_at: s.createdAt,
+    })
+    .select('*')
+    .single()
+  if (error) throw new Error(error.message)
+  return mapSession(data as SessionRow)
 }
 
 /** Totales históricos de una meta: sesiones cumplidas y minutos invertidos reales. */

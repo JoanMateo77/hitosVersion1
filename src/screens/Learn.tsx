@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import { getGoal } from '@/services/goals'
 import { listLessonReads, pushLessonReads, setLessonRead } from '@/services/learn'
 import type { LearnCollection, LearnLesson, NicheId } from '@/lib/types'
 import { LEARN_COLLECTIONS } from '@/content/learn'
 import { seedWizardDraft } from '@/lib/wizardDraft'
+import { useScrollTopOnChange } from '@/hooks/useScrollTopOnChange'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { NicheGlyph, NicheIcon } from '@/components/NicheGlyph'
 import {
@@ -245,6 +246,8 @@ export function Learn() {
   // vive solo en localStorage y aplica a todas las lecciones por igual.
   const [mode, setMode] = useState<ReadMode>(loadMode)
 
+  useScrollTopOnChange(`${collectionId}/${lessonId}`)
+
   function changeMode(next: ReadMode) {
     setMode(next)
     saveMode(next)
@@ -416,6 +419,10 @@ export function Learn() {
     (unfinished.find((c) => c.lessons.some((l) => read.has(l.id))) ?? unfinished[0])?.id ?? null
   return (
     <div className="screen">
+      <Link to="/perfil" className="back-link hide-on-desktop">
+        <IconChevronLeft size={18} />
+        Perfil
+      </Link>
       <header className="screen__header">
         <p className="muted small">Crece cada día</p>
         <h1 className="screen__title">Aprender</h1>
