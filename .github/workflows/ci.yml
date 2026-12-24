@@ -26,9 +26,8 @@ jobs:
           cache: npm
       # Sin scripts de instalación: ninguna dependencia ejecuta código al instalarse.
       - run: npm ci --ignore-scripts
-      # Umbral en crítico: hoy hay un aviso alto en react-router y falta actualizarlo.
       - name: Auditoría de dependencias de producción
-        run: npm audit --omit=dev --audit-level=critical
+        run: npm audit --omit=dev --audit-level=high
       - name: Tipos
         run: npm run typecheck
       - name: Lint (incluye reglas de arquitectura y secretos)
