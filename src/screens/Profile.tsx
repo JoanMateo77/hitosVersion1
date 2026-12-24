@@ -20,6 +20,7 @@ import { FRAMES } from '@/domain/frames'
 import { useStreakFrame } from '@/hooks/useStreakFrame'
 import { UserAvatar } from '@/components/UserAvatar'
 import { Disclosure } from '@/components/Disclosure'
+import { LegalLinks } from '@/components/LegalLinks'
 import { NOVEDADES } from '@/content/novedades'
 import { formatLongDate } from '@/lib/date'
 import type { PreferredMoment } from '@/lib/types'
@@ -482,6 +483,7 @@ export function ProfileScreen() {
       </section>
 
       {/* ----- Acerca de ----- */}
+      <LegalLinks />
       <p className="faint tiny profile-foot">
         Lógralo · Desarrollado por Seki Software
       </p>
