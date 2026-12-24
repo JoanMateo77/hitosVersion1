@@ -44,12 +44,23 @@ export async function enablePush(userId: string): Promise<void> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new UserMessageError('Permiso de notificaciones rechazado.')
   const reg = await navigator.serviceWorker.ready
+  const existing = await reg.pushManager.getSubscription()
   const sub =
-    (await reg.pushManager.getSubscription()) ??
+    existing ??
     (await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(PUBLIC_KEY),
     }))
+  try {
+    await saveSubscription(userId, sub)
+  } catch (err) {
+    // Sin fila en el servidor no llega ningún aviso: la recién creada no puede figurar como activada.
+    if (!existing) await sub.unsubscribe().catch(() => false)
+    throw err
+  }
+}
+
+async function saveSubscription(userId: string, sub: PushSubscription): Promise<void> {
   const json = sub.toJSON()
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
     throw new UserMessageError('No se pudo registrar la suscripción.')
@@ -63,7 +74,9 @@ export async function enablePush(userId: string): Promise<void> {
     },
     { onConflict: 'endpoint' },
   )
-  if (error) throw new Error(error.message)
+  if (error) {
+    throw new UserMessageError('No pudimos activar los recordatorios. Revisa tu conexión e inténtalo de nuevo.')
+  }
 }
 
 async function dropSubscription(reg: ServiceWorkerRegistration): Promise<void> {

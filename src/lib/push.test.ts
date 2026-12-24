@@ -77,11 +77,22 @@ describe('recordatorios push', () => {
     expect(await getPushState()).toBe('off')
   })
 
-  // BUG: getPushState (lib/push.ts:32) solo mira el navegador; quitar `.fails` al arreglarlo.
-  it.fails('si el servidor no guardó el dispositivo, no figura como activado', async () => {
+  it('si el servidor no guardó el dispositivo, no figura como activado y se puede reintentar', async () => {
+    db.fail(OFFLINE)
+    await expect(enablePush('user-a')).rejects.toThrow('No pudimos activar los recordatorios')
+    expect(await getPushState()).toBe('off')
+
+    db.fail(null)
+    await enablePush('user-a')
+    expect(saved()).toHaveLength(1)
+    expect(await getPushState()).toBe('on')
+  })
+
+  it('un fallo al volver a guardar no quita una suscripción que ya estaba activa', async () => {
+    await enablePush('user-a')
     db.fail(OFFLINE)
     await expect(enablePush('user-a')).rejects.toThrow()
-    expect(await getPushState()).toBe('off')
+    expect(await getPushState()).toBe('on')
   })
 
   it('al cerrar sesión, el dispositivo deja de recibir los avisos de esa cuenta', async () => {
