@@ -1,5 +1,6 @@
 import type { NicheId, Note, NoteItem, NotePlace } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
+import { sameNoteText } from '@/domain/notes'
 import { UserMessageError } from '@/lib/errors'
 
 interface NoteRow {
@@ -98,14 +99,37 @@ export async function createNote(userId: string, input: NewNoteInput): Promise<N
     })
     .select('*')
     .single()
-  if (error?.code === DUPLICATE_KEY && input.id) {
-    return updateNote(input.id, { title: input.title ?? null, body: input.body, items: input.items ?? null })
-  }
+  if (error?.code === DUPLICATE_KEY && input.id) return repeatCreate(userId, input.id, input)
   if (error) throw failure(error)
   return mapNote(data as NoteRow)
 }
 
 const DUPLICATE_KEY = '23505'
+
+/**
+ * Esa alta ya había llegado. Solo se reescribe si nadie editó la nota desde que
+ * se creó (created_at y updated_at nacen iguales); si no, va a otra nota.
+ */
+async function repeatCreate(userId: string, id: string, input: NewNoteInput): Promise<Note> {
+  const content = { title: input.title ?? null, body: input.body, items: input.items ?? null }
+  const { data, error } = await supabase.from('notes').select('*').eq('id', id).maybeSingle()
+  if (error) throw failure(error)
+  const row = data as NoteRow | null
+  if (row && sameNoteText(mapNote(row), content)) return mapNote(row)
+  if (row && row.updated_at === row.created_at) {
+    const updated = await supabase
+      .from('notes')
+      .update({ ...content, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      // La condición va también aquí: entre la lectura y la escritura puede llegar otra edición.
+      .eq('updated_at', row.updated_at)
+      .select('*')
+      .maybeSingle()
+    if (updated.error) throw failure(updated.error)
+    if (updated.data) return mapNote(updated.data as NoteRow)
+  }
+  return createNote(userId, { ...input, id: undefined })
+}
 
 async function patchNote(id: string, patch: Record<string, unknown>): Promise<Note> {
   const { data, error } = await supabase

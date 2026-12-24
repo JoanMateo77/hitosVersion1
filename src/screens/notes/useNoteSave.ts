@@ -3,9 +3,9 @@ import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import type { Note, NoteItem } from '@/lib/types'
 import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
-import { isBlankNote } from '@/domain/notes'
-import { clearNoteDraft, findNoteDraft, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
-import { linkNoteLine, openNoteLine } from '@/lib/noteSaves'
+import { isBlankNote, sameNoteText } from '@/domain/notes'
+import { clearNoteDraft, findNoteDraft, listNoteDrafts, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { isSendingNote, linkNoteLine, openNoteLine } from '@/lib/noteSaves'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
 export interface Written {
@@ -31,19 +31,28 @@ function cleanContent(text: Written) {
   }
 }
 
-/** Por valor: la base (jsonb) no conserva el orden de las claves de cada elemento. */
-function itemsKey(items: NoteItem[] | null): string {
-  return JSON.stringify(items?.map((i) => [i.text, i.done, i.indented === true]) ?? null)
-}
-
-function sameContent(note: Note, content: ReturnType<typeof cleanContent>): boolean {
-  return note.title === content.title && note.body === content.body && itemsKey(note.items) === itemsKey(content.items)
-}
-
 /** ¿La nota cambió desde que se escribió el borrador? Retomarlo solo pisaría ese cambio. */
 export function isOutdatedDraft(draft: NoteDraft, note: Note): boolean {
-  if (draft.baseUpdatedAt === note.updatedAt || sameContent(note, cleanContent(draft))) return false
-  return !(draft.sent && sameContent(note, draft.sent))
+  if (draft.baseUpdatedAt === note.updatedAt || sameNoteText(note, cleanContent(draft))) return false
+  return !(draft.sent && sameNoteText(note, draft.sent))
+}
+
+/**
+ * El alta llegó pero la pestaña no se enteró: la nota lleva el id del borrador de
+ * "nota nueva", que sobra o pasa a ser el de esa nota.
+ */
+export function reconcileNewDrafts(userId: string, notes: Note[]): void {
+  for (const draft of listNoteDrafts(userId)) {
+    const note = draft.noteId === null ? notes.find((n) => n.id === draft.draftId) : undefined
+    if (!note || isSendingNote(note.id)) continue
+    if (!sameNoteText(note, cleanContent(draft))) {
+      if (findNoteDraft(userId, { noteId: note.id, goalId: null })) continue
+      // Con la nota intacta se retoma solo; si la editaron, la persona elige.
+      const baseUpdatedAt = note.updatedAt === note.createdAt ? note.updatedAt : undefined
+      if (!saveNoteDraft({ ...draft, noteId: note.id, goalId: note.goalId, baseUpdatedAt })) continue
+    }
+    clearNoteDraft(userId, null, draft.goalId, draft.draftId)
+  }
 }
 
 /**
@@ -139,7 +148,7 @@ export function useNoteSave({
   function settleDraft(result: Note, before: Note | null) {
     const draft = readDraft()
     if (!draft) return
-    if (sameContent(result, cleanContent(draft))) {
+    if (sameNoteText(result, cleanContent(draft))) {
       removeDraft()
     } else if (draft.baseUpdatedAt === before?.updatedAt) {
       const next = { ...draft, noteId: result.id, baseUpdatedAt: result.updatedAt, sent: undefined }
@@ -160,7 +169,7 @@ export function useNoteSave({
     if (blank && createdHere) {
       // Borrar todo el texto rescatado también es descartarlo.
       if (known === null) clearDraft()
-    } else if (line.pending === 0 && known !== null && sameContent(known, content)) {
+    } else if (line.pending === 0 && known !== null && sameNoteText(known, content)) {
       clearDraft()
     } else {
       writeDraft(text)
@@ -169,7 +178,7 @@ export function useNoteSave({
     const run = line.queue.then(async () => {
       const before = line.saved
       if (before === null && blank) return null
-      if (before !== null && sameContent(before, content)) {
+      if (before !== null && sameNoteText(before, content)) {
         settleDraft(before, before)
         return before
       }

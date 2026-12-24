@@ -167,3 +167,12 @@ export function noteWhy(n: NoteContent): string {
     .join('\n')
     .trim()
 }
+
+/** Por valor: la base (jsonb) no conserva el orden de las claves de cada elemento. */
+function itemsKey(items: NoteItem[] | null): string {
+  return JSON.stringify(items?.map((i) => [i.text, i.done, i.indented === true]) ?? null)
+}
+
+export function sameNoteText(a: Pick<Note, 'title' | 'body' | 'items'>, b: Pick<Note, 'title' | 'body' | 'items'>): boolean {
+  return a.title === b.title && a.body === b.body && itemsKey(a.items) === itemsKey(b.items)
+}

@@ -135,3 +135,42 @@ describe('texto de una nota eliminada en otro dispositivo', () => {
     expect(loadNoteDraft('user-a', 'n1', null)?.goalId).toBe('g1')
   })
 })
+
+describe('borrador de «nota nueva» cuya nota ya está en la lista', () => {
+  const ID = 'n-creada'
+  const left = (body: string) => leaveDraft({ noteId: null, draftId: ID, body, baseUpdatedAt: undefined })
+  async function load() {
+    show(createElement(Notes))
+    await wait()
+  }
+
+  it('si dicen lo mismo, se limpia', async () => {
+    seedNote(ID)
+    left(`cuerpo de ${ID}`)
+    await load()
+    expect(sessionStorage.getItem(NOTE_DRAFT_KEY)).toBeNull()
+  })
+
+  it('si no, pasa a ser el borrador de esa nota', async () => {
+    seedNote(ID)
+    left('lo que seguía escribiendo')
+    await load()
+    expect(loadNoteDraft('user-a', null, null)).toBeNull()
+
+    fireEvent.click(screen.getByText(`cuerpo de ${ID}`))
+    expect(editor().value).toBe('lo que seguía escribiendo')
+    await done()
+    expect(db.rows('notes')).toMatchObject([{ id: ID, body: 'lo que seguía escribiendo' }])
+  })
+
+  it('y si la nota se editó después, la persona elige', async () => {
+    seedNote(ID)
+    db.rows('notes')[0].updated_at = '2026-02-01T00:00:00Z'
+    left('lo que seguía escribiendo')
+    await load()
+
+    fireEvent.click(screen.getByText(`cuerpo de ${ID}`))
+    expect(editor().value).toBe(`cuerpo de ${ID}`)
+    expect(offer()?.textContent).toBe('lo que seguía escribiendo')
+  })
+})

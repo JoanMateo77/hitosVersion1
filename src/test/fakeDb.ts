@@ -22,6 +22,7 @@ export function createFakeDb() {
   let gate: Promise<void> = Promise.resolve()
   let nextId = 0
   let clock = 0
+  let beforeUpdate: (() => void) | null = null
 
   const rows = (table: string): Row[] => {
     if (!tables.has(table)) tables.set(table, [])
@@ -39,6 +40,10 @@ export function createFakeDb() {
 
     function apply(): Result {
       if (failure) return { data: null, error: failure }
+      if (op === 'update') {
+        beforeUpdate?.()
+        beforeUpdate = null
+      }
       let hit = rows(table).filter((row) => visible(row) && filters.every((f) => f(row)))
       if (op === 'insert') {
         const at = stamp()
@@ -95,6 +100,10 @@ export function createFakeDb() {
     actAs(userId: string | null) {
       viewer = userId
     },
+    /** Lo que otro dispositivo hace justo antes de que llegue el próximo update. */
+    beforeNextUpdate(change: () => void) {
+      beforeUpdate = change
+    },
     /** Retiene las respuestas hasta llamar a la función devuelta. */
     hold(): () => void {
       let release = () => {}
@@ -104,6 +113,7 @@ export function createFakeDb() {
     reset() {
       tables.clear()
       failure = null
+      beforeUpdate = null
       viewer = null
       gate = Promise.resolve()
       nextId = 0

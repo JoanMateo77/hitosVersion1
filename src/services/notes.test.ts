@@ -39,3 +39,32 @@ describe('notas en la base', () => {
     await expect(deleteNote('n1')).rejects.toThrow('permission denied')
   })
 })
+
+describe('repetir un alta que ya había llegado', () => {
+  const id = 'n-repetida'
+  const create = (body: string) => createNote('u', { id, body })
+  const bodies = () => db.rows('notes').map((n) => n.body)
+  const editElsewhere = () => Object.assign(db.rows('notes')[0], { body: 'del otro dispositivo', updated_at: '2027-01-01T00:00:00Z' })
+
+  beforeEach(async () => void (await create('primera versión')))
+
+  it('si nadie la tocó, la actualiza', async () => {
+    expect((await create('con más texto')).id).toBe(id)
+    expect(bodies()).toEqual(['con más texto'])
+  })
+
+  it('si dice lo mismo, no la vuelve a escribir', async () => {
+    const before = db.rows('notes')[0].updated_at
+    await create('primera versión')
+    expect(db.rows('notes')[0].updated_at).toBe(before)
+  })
+
+  it.each([
+    ['antes de repetir', () => void editElsewhere()],
+    ['entre la lectura y la escritura', () => db.beforeNextUpdate(editElsewhere)],
+  ])('si la editaron %s, deja esa edición y crea otra', async (_name, edit) => {
+    edit()
+    expect((await create('con más texto')).id).not.toBe(id)
+    expect(bodies()).toEqual(['del otro dispositivo', 'con más texto'])
+  })
+})

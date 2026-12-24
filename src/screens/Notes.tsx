@@ -12,6 +12,7 @@ import { IconArchive, IconChecklist, IconNote, IconPlus, IconSearch } from '@/co
 import { NicheIcon } from '@/components/NicheGlyph'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { NoteSheet } from '@/screens/notes/NoteSheet'
+import { reconcileNewDrafts } from '@/screens/notes/useNoteSave'
 import { NoteRow } from '@/screens/notes/NoteRow'
 import { NoteUnsavedText } from '@/screens/notes/NoteUnsavedText'
 import { useOrphanDraft } from '@/screens/notes/useOrphanDraft'
@@ -151,6 +152,7 @@ export function Notes() {
     Promise.all([listNotes(userId), listGoals(userId).catch(() => null)])
       .then(([loadedNotes, loadedGoals]) => {
         if (!active) return
+        reconcileNewDrafts(userId, loadedNotes)
         setNotes(loadedNotes)
         setGoals(loadedGoals ?? [])
         setGoalsLoaded(loadedGoals !== null)

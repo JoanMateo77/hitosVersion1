@@ -9,6 +9,7 @@ import { notesForGoal } from '@/domain/notes'
 import { IconPlus } from '@/components/icons'
 import { NoteRow } from '@/screens/notes/NoteRow'
 import { NoteSheet } from '@/screens/notes/NoteSheet'
+import { reconcileNewDrafts } from '@/screens/notes/useNoteSave'
 import { NoteUnsavedText } from '@/screens/notes/NoteUnsavedText'
 import { useOrphanDraft } from '@/screens/notes/useOrphanDraft'
 import { useCardToggle } from '@/screens/notes/useCardToggle'
@@ -39,6 +40,7 @@ export function GoalNotes({ goalId }: Readonly<{ goalId: string }>) {
     Promise.all([listNotes(userId), listGoals(userId).catch(() => [] as Goal[])])
       .then(([loadedNotes, loadedGoals]) => {
         if (!active) return
+        reconcileNewDrafts(userId, loadedNotes)
         setNotes(loadedNotes)
         setGoals(loadedGoals)
         setLoaded(true)
