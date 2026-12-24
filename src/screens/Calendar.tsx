@@ -89,6 +89,7 @@ import { nicheAccent } from '@/lib/nicheAccent'
 import { goalAccent } from '@/lib/goalAccent'
 import { friendlyError } from '@/lib/errors'
 import { clearFormDraft, loadFormDraft, saveFormDraft } from '@/lib/formDraft'
+import { EVENT_EDIT_DRAFT_PREFIX } from '@/lib/sessionLeftovers'
 import {
   addDays,
   addMonths,
@@ -2080,7 +2081,7 @@ function EventEditor({
 }>) {
   // Borrador a prueba de la recarga automática de la PWA: lo que escribiste
   // vuelve al reabrir el editor. Guardar, borrar o cerrar a propósito lo limpia.
-  const draftKey = `logralo.event-edit.${initial?.id ?? 'new-' + date}`
+  const draftKey = `${EVENT_EDIT_DRAFT_PREFIX}${initial?.id ?? 'new-' + date}`
   const [draft] = useState(() =>
     loadFormDraft<{
       title: string

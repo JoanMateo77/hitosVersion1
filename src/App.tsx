@@ -84,6 +84,8 @@ function AuthedApp() {
   }
   return (
     <ProfiledApp
+      // Otra cuenta sin pasar por el login vuelve a montar todo: nada de la anterior sigue en pantalla.
+      key={user.id}
       userId={user.id}
       email={user.email ?? ''}
       // El nombre visible sale de los metadatos del proveedor y, si no hay, del

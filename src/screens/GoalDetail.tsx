@@ -30,6 +30,7 @@ import { formatPercent } from '@/lib/format'
 import { coverAccent, goalAccent, goalTone, parseGoalColor } from '@/lib/goalAccent'
 import { friendlyError } from '@/lib/errors'
 import { clearFormDraft, loadFormDraft, saveFormDraft } from '@/lib/formDraft'
+import { GOAL_EDIT_DRAFT_PREFIX } from '@/lib/sessionLeftovers'
 import { isGoalClosed } from '@/domain/goals'
 import { appendAccomplishment, milestoneProgress, sessionForNote, weekConsistency } from '@/domain/sessions'
 import {
@@ -1306,7 +1307,7 @@ function GoalEditor({
 }>) {
   // Borrador a prueba de la recarga automática de la PWA (espejo del Wizard):
   // restaura campo por campo validando tipos; guardar o cancelar lo limpia.
-  const draftKey = `logralo.goal-edit.${goal.id}`
+  const draftKey = `${GOAL_EDIT_DRAFT_PREFIX}${goal.id}`
   const [draft] = useState(() =>
     loadFormDraft<{
       title: string

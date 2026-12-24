@@ -79,7 +79,7 @@ export function useNoteSave({
     const pending = draftPending.current
     if (!pending) return
     draftPending.current = null
-    clearNoteDraft(pending.noteId, pending.goalId)
+    clearNoteDraft(userId, pending.noteId, pending.goalId)
   }
   const createdHere = note === null
 
@@ -123,7 +123,7 @@ export function useNoteSave({
   }
 
   function draftOf(text: Written): NoteDraft {
-    return { noteId: savedRef.current?.id ?? null, goalId: newGoalId, ...text }
+    return { userId, noteId: savedRef.current?.id ?? null, goalId: newGoalId, ...text }
   }
 
   /** Devuelve false si el navegador no dejó guardar el borrador. */

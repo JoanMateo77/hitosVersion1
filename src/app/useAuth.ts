@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { claimSessionData } from '@/lib/sessionLeftovers'
 import { getSession, onAuthChange } from '@/services/auth'
 
 export interface AuthState {
@@ -19,9 +20,15 @@ export function useAuth(): AuthState {
   useEffect(() => {
     let active = true
 
+    // Antes de setUser: las pantallas leen sus borradores al montarse.
+    const enter = (next: User | null) => {
+      if (next) claimSessionData(next.id)
+      setUser(next)
+    }
+
     getSession()
       .then((session) => {
-        if (active) setUser(session?.user ?? null)
+        if (active) enter(session?.user ?? null)
       })
       .catch(() => {
         if (active) setUser(null)
@@ -32,7 +39,7 @@ export function useAuth(): AuthState {
 
     const unsubscribe = onAuthChange((nextUser, event) => {
       if (!active) return
-      setUser(nextUser)
+      enter(nextUser)
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
     })
 

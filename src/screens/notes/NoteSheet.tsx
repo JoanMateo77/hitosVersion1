@@ -79,7 +79,7 @@ export function NoteSheet({
   const navigate = useNavigate()
 
   // Si un guardado anterior de ESTA nota falló, se retoma lo que quedó escrito.
-  const [recovered] = useState(() => loadNoteDraft(note?.id ?? null, newGoalId))
+  const [recovered] = useState(() => loadNoteDraft(userId, note?.id ?? null, newGoalId))
   const [title, setTitle] = useState(recovered?.title ?? note?.title ?? '')
   const [body, setBody] = useState(recovered?.body ?? note?.body ?? '')
   const [items, setItems] = useState<EditItem[] | null>(() => {

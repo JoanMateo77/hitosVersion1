@@ -150,7 +150,7 @@ describe('sin conexión', () => {
     sheet.rerender({ written: text('en el metro', 'Idea') })
     await wait(AUTOSAVE_MS)
     expect(sheet.result.current.status).toBe('error')
-    expect(loadNoteDraft(null, null)).toMatchObject({ noteId: null, title: 'Idea', body: 'en el metro' })
+    expect(loadNoteDraft('user-a', null, null)).toMatchObject({ noteId: null, title: 'Idea', body: 'en el metro' })
 
     db.fail(null)
     sheet.rerender({ written: text('en el metro, parada 3', 'Idea') })
@@ -166,17 +166,17 @@ describe('sin conexión', () => {
     sheet.rerender({ written: text('cambio sin red') })
     act(() => sheet.result.current.leave())
     await wait()
-    expect(loadNoteDraft('n1', null)).toMatchObject({ noteId: 'n1', body: 'cambio sin red' })
+    expect(loadNoteDraft('user-a', 'n1', null)).toMatchObject({ noteId: 'n1', body: 'cambio sin red' })
     expect(toastText()).toContain('No pudimos guardar la nota')
     view.unmount()
   })
 
   it('guardar otra nota no borra el rescate pendiente de la primera', async () => {
-    saveNoteDraft({ noteId: 'otra', goalId: null, title: '', body: 'pendiente', items: null })
+    saveNoteDraft({ userId: 'user-a', noteId: 'otra', goalId: null, title: '', body: 'pendiente', items: null })
     const sheet = open()
     sheet.rerender({ written: text('segunda') })
     await wait(AUTOSAVE_MS)
-    expect(loadNoteDraft('otra', null)).toMatchObject({ noteId: 'otra', body: 'pendiente' })
+    expect(loadNoteDraft('user-a', 'otra', null)).toMatchObject({ noteId: 'otra', body: 'pendiente' })
   })
 
   it('dos notas que fallan sin red conservan las dos', async () => {
@@ -201,7 +201,7 @@ describe('sin conexión', () => {
     sheet.rerender({ written: text('viejo') })
     sheet.unmount()
     await wait()
-    expect(loadNoteDraft('n1', null)).toBeNull()
+    expect(loadNoteDraft('user-a', 'n1', null)).toBeNull()
   })
 
   it('si tampoco se puede rescatar, el aviso no promete recuperar la nota', async () => {

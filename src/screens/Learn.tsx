@@ -9,6 +9,7 @@ import { seedWizardDraft } from '@/lib/wizardDraft'
 import { useScrollTopOnChange } from '@/hooks/useScrollTopOnChange'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { NicheGlyph, NicheIcon } from '@/components/NicheGlyph'
+import { LEARN_READ_KEY } from '@/lib/sessionLeftovers'
 import {
   IconBook,
   IconCheck,
@@ -28,7 +29,7 @@ function readingMinutes(lesson: LearnLesson, mode: ReadMode = 'resumen'): number
 }
 
 /** Clave en localStorage con los ids de lección ya leídos (array JSON). */
-const READ_KEY = 'logralo-learn-read'
+const READ_KEY = LEARN_READ_KEY
 
 /** Lee el progreso guardado. Si localStorage falla, se empieza de cero: leer
  *  es contenido estático, perder el progreso no rompe nada. */

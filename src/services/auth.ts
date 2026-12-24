@@ -2,6 +2,7 @@ import { UserMessageError } from '@/lib/errors'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { sessionCache } from '@/lib/sessionCache'
+import { clearSessionData } from '@/lib/sessionLeftovers'
 
 /** Traduce los errores de auth de Supabase a mensajes claros en español. */
 function translateAuthError(message: string): string {
@@ -95,7 +96,9 @@ export async function updatePassword(password: string): Promise<void> {
 export async function signOut(): Promise<void> {
   sessionCache.clear()
   const { error } = await supabase.auth.signOut()
+  // Si falla, la sesión sigue abierta y sus borradores se conservan.
   if (error) throw new UserMessageError(translateAuthError(error.message))
+  clearSessionData()
 }
 
 /**

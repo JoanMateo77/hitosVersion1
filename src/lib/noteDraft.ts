@@ -3,11 +3,13 @@ import type { NoteItem } from '@/lib/types'
 /** Clave de los borradores de notas que no se pudieron guardar. */
 export const NOTE_DRAFT_KEY = 'logralo.note-draft-v1'
 
-/** Tope de borradores guardados a la vez; al pasarlo sale el más antiguo. */
+/** Tope de borradores por cuenta; al pasarlo sale el más antiguo. */
 export const MAX_NOTE_DRAFTS = 20
 
 /** Lo escrito en una nota cuyo guardado falló (noteId null = nota nueva). */
 export interface NoteDraft {
+  /** Cuenta que lo escribió; null = formato anterior, aún sin asignar. */
+  userId: string | null
   noteId: string | null
   goalId: string | null
   title: string
@@ -35,6 +37,7 @@ function readDraft(value: unknown): NoteDraft | null {
   if (typeof d.title !== 'string' || typeof d.body !== 'string') return null
   if (d.items !== null && !Array.isArray(d.items)) return null
   return {
+    userId: typeof d.userId === 'string' ? d.userId : null,
     noteId: d.noteId,
     goalId: d.goalId,
     title: d.title,
@@ -92,16 +95,41 @@ function writeAll(drafts: NoteDraft[]): boolean {
   }
 }
 
+const isDraftOf = (
+  d: NoteDraft,
+  userId: string | null,
+  noteId: string | null,
+  newGoalId: string | null,
+) => d.userId === userId && draftMatches(d, noteId, newGoalId)
+
 /** Guarda o reemplaza el borrador de esa nota (o de ese destino, si es nueva). */
 export function saveNoteDraft(draft: NoteDraft): boolean {
-  const others = readAll().filter((d) => !draftMatches(d, draft.noteId, draft.goalId))
-  return writeAll([...others, draft].slice(-MAX_NOTE_DRAFTS))
+  const all = readAll().filter((d) => !isDraftOf(d, draft.userId, draft.noteId, draft.goalId))
+  all.push(draft)
+  const mine = all.filter((d) => d.userId === draft.userId)
+  const dropped = new Set(mine.slice(0, -MAX_NOTE_DRAFTS))
+  return writeAll(all.filter((d) => !dropped.has(d)))
 }
 
-export function loadNoteDraft(noteId: string | null, newGoalId: string | null): NoteDraft | null {
-  return readAll().find((d) => draftMatches(d, noteId, newGoalId)) ?? null
+export function loadNoteDraft(
+  userId: string,
+  noteId: string | null,
+  newGoalId: string | null,
+): NoteDraft | null {
+  return readAll().find((d) => isDraftOf(d, userId, noteId, newGoalId)) ?? null
 }
 
-export function clearNoteDraft(noteId: string | null, newGoalId: string | null): void {
-  writeAll(readAll().filter((d) => !draftMatches(d, noteId, newGoalId)))
+export function clearNoteDraft(userId: string, noteId: string | null, newGoalId: string | null): void {
+  writeAll(readAll().filter((d) => !isDraftOf(d, userId, noteId, newGoalId)))
+}
+
+/** Los borradores del formato anterior pasan a la primera cuenta con sesión que los vea. */
+export function adoptNoteDrafts(userId: string): void {
+  const all = readAll()
+  if (all.some((d) => d.userId === null)) writeAll(all.map((d) => ({ ...d, userId: d.userId ?? userId })))
+}
+
+/** Borra los de esa cuenta y los que no tienen dueño; con null, todos. */
+export function removeNoteDrafts(userId: string | null): void {
+  writeAll(userId === null ? [] : readAll().filter((d) => d.userId !== null && d.userId !== userId))
 }

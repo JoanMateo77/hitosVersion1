@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   MAX_NOTE_DRAFTS,
   NOTE_DRAFT_KEY,
+  adoptNoteDrafts,
   clearNoteDraft,
   draftMatches,
   loadNoteDraft,
@@ -13,6 +14,7 @@ import {
 } from './noteDraft'
 
 const draft: NoteDraft = {
+  userId: 'u1',
   noteId: 'n1',
   goalId: null,
   title: 'Viaje',
@@ -39,7 +41,7 @@ describe('noteDraft', () => {
   })
 
   it('acepta nota nueva (sin id) y texto (items null)', () => {
-    const fresh: NoteDraft = { noteId: null, goalId: 'g1', title: '', body: 'hola', items: null }
+    const fresh: NoteDraft = { userId: 'u1', noteId: null, goalId: 'g1', title: '', body: 'hola', items: null }
     expect(parseNoteDraft(serializeNoteDraft(fresh))).toEqual(fresh)
   })
 })
@@ -64,7 +66,8 @@ describe('draftMatches', () => {
   })
 })
 
-const written = (noteId: string | null, body: string, goalId: string | null = null): NoteDraft => ({
+const written = (noteId: string | null, body: string, goalId: string | null = null, userId = 'u1'): NoteDraft => ({
+  userId,
   noteId,
   goalId,
   title: '',
@@ -82,25 +85,34 @@ describe('borradores guardados', () => {
     saveNoteDraft(written(null, 'de la meta', 'g1'))
     saveNoteDraft(written('n1', 'primera, corregida'))
 
-    expect(loadNoteDraft('n1', null)?.body).toBe('primera, corregida')
-    clearNoteDraft('n1', null)
-    expect(loadNoteDraft('n1', null)).toBeNull()
-    expect(loadNoteDraft('n2', null)?.body).toBe('segunda')
-    expect(loadNoteDraft(null, null)?.body).toBe('bandeja')
-    expect(loadNoteDraft(null, 'g1')?.body).toBe('de la meta')
+    expect(loadNoteDraft('u1', 'n1', null)?.body).toBe('primera, corregida')
+    clearNoteDraft('u1', 'n1', null)
+    expect(loadNoteDraft('u1', 'n1', null)).toBeNull()
+    expect(loadNoteDraft('u1', 'n2', null)?.body).toBe('segunda')
+    expect(loadNoteDraft('u1', null, null)?.body).toBe('bandeja')
+    expect(loadNoteDraft('u1', null, 'g1')?.body).toBe('de la meta')
   })
 
   it('lee el borrador del formato anterior y lo conserva al guardar otro', () => {
-    sessionStorage.setItem(NOTE_DRAFT_KEY, serializeNoteDraft(written('n1', 'de antes')))
-    expect(loadNoteDraft('n1', null)?.body).toBe('de antes')
+    const legacy: Partial<NoteDraft> = written('n1', 'de antes')
+    delete legacy.userId
+    sessionStorage.setItem(NOTE_DRAFT_KEY, JSON.stringify(legacy))
+    adoptNoteDrafts('u1')
+    expect(loadNoteDraft('u1', 'n1', null)?.body).toBe('de antes')
     saveNoteDraft(written('n2', 'nuevo'))
-    expect(loadNoteDraft('n1', null)?.body).toBe('de antes')
+    expect(loadNoteDraft('u1', 'n1', null)?.body).toBe('de antes')
   })
 
   it('al pasar el tope sale el más antiguo, nunca el recién escrito', () => {
     for (let i = 0; i <= MAX_NOTE_DRAFTS; i++) saveNoteDraft(written(`n${i}`, `texto ${i}`))
-    expect(loadNoteDraft('n0', null)).toBeNull()
-    expect(loadNoteDraft('n1', null)?.body).toBe('texto 1')
-    expect(loadNoteDraft(`n${MAX_NOTE_DRAFTS}`, null)?.body).toBe(`texto ${MAX_NOTE_DRAFTS}`)
+    expect(loadNoteDraft('u1', 'n0', null)).toBeNull()
+    expect(loadNoteDraft('u1', 'n1', null)?.body).toBe('texto 1')
+    expect(loadNoteDraft('u1', `n${MAX_NOTE_DRAFTS}`, null)?.body).toBe(`texto ${MAX_NOTE_DRAFTS}`)
+  })
+
+  it('el tope es por cuenta: llenar el de una no borra lo de otra', () => {
+    saveNoteDraft(written('n0', 'de la otra', null, 'u2'))
+    for (let i = 0; i <= MAX_NOTE_DRAFTS; i++) saveNoteDraft(written(`n${i}`, `texto ${i}`))
+    expect(loadNoteDraft('u2', 'n0', null)?.body).toBe('de la otra')
   })
 })
