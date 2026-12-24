@@ -29,13 +29,20 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   return arr
 }
 
-/** ¿Este navegador ya está suscripto? */
+/** ¿Este navegador ya está suscripto a los avisos de la cuenta con sesión? */
 export async function getPushState(): Promise<'on' | 'off' | 'blocked' | 'unsupported'> {
   if (!pushSupported()) return 'unsupported'
   if (Notification.permission === 'denied') return 'blocked'
   const reg = await navigator.serviceWorker.ready
   const sub = await reg.pushManager.getSubscription()
-  return sub ? 'on' : 'off'
+  if (!sub) return 'off'
+  // RLS solo devuelve filas propias: sin fila, estos avisos no son de esta cuenta. Sin respuesta no se sabe.
+  const { data, error } = await supabase
+    .from('push_subscriptions')
+    .select('endpoint')
+    .eq('endpoint', sub.endpoint)
+    .maybeSingle()
+  return !error && !data ? 'off' : 'on'
 }
 
 /** Pide permiso, suscribe el navegador y guarda la suscripción. */
@@ -44,23 +51,34 @@ export async function enablePush(userId: string): Promise<void> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new UserMessageError('Permiso de notificaciones rechazado.')
   const reg = await navigator.serviceWorker.ready
+  const subscribe = () =>
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(PUBLIC_KEY) })
   const existing = await reg.pushManager.getSubscription()
-  const sub =
-    existing ??
-    (await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(PUBLIC_KEY),
-    }))
+  let sub = existing ?? (await subscribe())
+  let saved = false
   try {
-    await saveSubscription(userId, sub)
-  } catch (err) {
+    let rejected = await saveSubscription(userId, sub)
+    // El navegador puede conservar la suscripción de otra cuenta, cuya fila RLS no deja sobrescribir.
+    if (rejected === RLS_VIOLATION && existing) {
+      await existing.unsubscribe()
+      sub = await subscribe()
+      rejected = await saveSubscription(userId, sub)
+    }
+    if (rejected !== null) {
+      throw new UserMessageError('No pudimos activar los recordatorios. Revisa tu conexión e inténtalo de nuevo.')
+    }
+    saved = true
+  } finally {
     // Sin fila en el servidor no llega ningún aviso: la recién creada no puede figurar como activada.
-    if (!existing) await sub.unsubscribe().catch(() => false)
-    throw err
+    if (!saved && sub !== existing) await sub.unsubscribe().catch(() => false)
   }
 }
 
-async function saveSubscription(userId: string, sub: PushSubscription): Promise<void> {
+/** Código de Postgres cuando una política RLS rechaza la escritura. */
+const RLS_VIOLATION = '42501'
+
+/** null si quedó guardada; si no, el código del error ('' cuando no hubo respuesta). */
+async function saveSubscription(userId: string, sub: PushSubscription): Promise<string | null> {
   const json = sub.toJSON()
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
     throw new UserMessageError('No se pudo registrar la suscripción.')
@@ -74,9 +92,7 @@ async function saveSubscription(userId: string, sub: PushSubscription): Promise<
     },
     { onConflict: 'endpoint' },
   )
-  if (error) {
-    throw new UserMessageError('No pudimos activar los recordatorios. Revisa tu conexión e inténtalo de nuevo.')
-  }
+  return error ? (error.code ?? '') : null
 }
 
 async function dropSubscription(reg: ServiceWorkerRegistration): Promise<void> {

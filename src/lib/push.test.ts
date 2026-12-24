@@ -24,18 +24,23 @@ const { signOut } = await import('@/services/auth')
 /** Navegador con una sola suscripción posible, como el real. */
 function fakeBrowser(permission: 'granted' | 'denied' = 'granted') {
   let current: object | null = null
-  const subscription = {
-    endpoint: 'https://push.example/device',
-    toJSON: () => ({ endpoint: 'https://push.example/device', keys: { p256dh: 'p', auth: 'a' } }),
-    unsubscribe: async () => {
-      current = null
-      return true
-    },
+  let created = 0
+  /** Cada alta estrena dirección, como en el navegador real. */
+  function subscription() {
+    const endpoint = ++created === 1 ? 'https://push.example/device' : `https://push.example/device-${created}`
+    return {
+      endpoint,
+      toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }),
+      unsubscribe: async () => {
+        current = null
+        return true
+      },
+    }
   }
   const shown = { close: vi.fn() }
   const pushManager = {
     getSubscription: async () => current,
-    subscribe: async () => (current = subscription),
+    subscribe: async () => (current = subscription()),
   }
   vi.stubGlobal('Notification', { permission, requestPermission: async () => permission })
   vi.stubGlobal('PushManager', class {})
@@ -93,6 +98,38 @@ describe('recordatorios push', () => {
     db.fail(OFFLINE)
     await expect(enablePush('user-a')).rejects.toThrow()
     expect(await getPushState()).toBe('on')
+  })
+
+  /** El navegador de user-a sigue suscrito (p. ej. su sesión caducó) y ahora entra user-b. */
+  async function leftByAnotherAccount() {
+    await enablePush('user-a')
+    db.actAs('user-b')
+  }
+
+  it('con la suscripción de otra cuenta no figura como activado', async () => {
+    await leftByAnotherAccount()
+    expect(await getPushState()).toBe('off')
+  })
+
+  it('si no se puede comprobar de quién es la suscripción, no la da por apagada', async () => {
+    await leftByAnotherAccount()
+    db.fail(OFFLINE)
+    expect(await getPushState()).toBe('on')
+  })
+
+  it('activar con la suscripción de otra cuenta la cambia por una nueva', async () => {
+    await leftByAnotherAccount()
+    await enablePush('user-b')
+    expect(saved().at(-1)).toMatchObject({ user_id: 'user-b', endpoint: 'https://push.example/device-2' })
+    expect(await getPushState()).toBe('on')
+  })
+
+  it('si la nueva tampoco se guarda, lo intenta una sola vez y no deja el navegador suscrito', async () => {
+    const browser = fakeBrowser()
+    await leftByAnotherAccount()
+    db.seed('push_subscriptions', { id: 'other', user_id: 'user-a', endpoint: 'https://push.example/device-2' })
+    await expect(enablePush('user-b')).rejects.toThrow('No pudimos activar los recordatorios')
+    expect(browser.subscribed()).toBe(false)
   })
 
   it('al cerrar sesión, el dispositivo deja de recibir los avisos de esa cuenta', async () => {

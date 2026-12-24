@@ -17,6 +17,8 @@ const DEFAULTS: Record<string, Row> = {
 export function createFakeDb() {
   const tables = new Map<string, Row[]>()
   let failure: DbError | null = null
+  let viewer: string | null = null
+  const visible = (row: Row) => viewer === null || row.user_id === viewer
   let gate: Promise<void> = Promise.resolve()
   let nextId = 0
   let clock = 0
@@ -37,7 +39,7 @@ export function createFakeDb() {
 
     function apply(): Result {
       if (failure) return { data: null, error: failure }
-      let hit = rows(table).filter((row) => filters.every((f) => f(row)))
+      let hit = rows(table).filter((row) => visible(row) && filters.every((f) => f(row)))
       if (op === 'insert') {
         const at = stamp()
         const row = { id: `${table}-${++nextId}`, created_at: at, updated_at: at, ...DEFAULTS[table], ...payload }
@@ -45,6 +47,7 @@ export function createFakeDb() {
         hit = [row]
       } else if (op === 'upsert') {
         const found = rows(table).find((row) => row[conflict] === payload[conflict])
+        if (found && !visible(found)) return { data: null, error: { code: '42501', message: 'row-level security' } }
         if (found) Object.assign(found, payload)
         else rows(table).push({ id: `${table}-${++nextId}`, ...payload })
         hit = []
@@ -86,6 +89,10 @@ export function createFakeDb() {
     fail(error: DbError | null) {
       failure = error
     },
+    /** Como RLS por `user_id`: desde ahora las filas ajenas no se ven ni se sobrescriben. */
+    actAs(userId: string | null) {
+      viewer = userId
+    },
     /** Retiene las respuestas hasta llamar a la función devuelta. */
     hold(): () => void {
       let release = () => {}
@@ -95,6 +102,7 @@ export function createFakeDb() {
     reset() {
       tables.clear()
       failure = null
+      viewer = null
       gate = Promise.resolve()
       nextId = 0
       clock = 0
