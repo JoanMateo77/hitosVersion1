@@ -292,6 +292,10 @@ test('on a desktop the week tray uses the full width and its titles stay readabl
     for (const title of await tray.locator('.wk-row__title').all()) {
       expect((await title.boundingBox())!.height).toBeLessThan(50) // dos líneas como mucho
     }
+    // Con la columna angosta los días van debajo: el título no les cede el ancho.
+    for (const top of await tray.locator('.wk-tray__top').all()) {
+      expect((await top.boundingBox())!.width).toBeGreaterThan(250)
+    }
     await page.screenshot({ path: test.info().outputPath(`bandeja-${width}.png`) })
     await page.close()
   }
