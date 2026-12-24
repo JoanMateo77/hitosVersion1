@@ -10,6 +10,9 @@ import { mockSession, SESSION_STORAGE_KEY } from './fixtures/session'
 import { installMocks, newLog, type PageLog } from './mock'
 import { ROOT } from './paths'
 
+// Mañana y no un día fijo: con plazo hoy la tarea pasaría a la lista del día.
+const TOMORROW = new Intl.DateTimeFormat('es', { weekday: 'long' }).format(new Date(Date.now() + 86_400_000))
+
 const SHOTS = path.join(ROOT, 'docs/diseno/2026-12-01-tareas-semana/despues')
 
 async function open(page: Page, theme: 'claro' | 'oscuro' = 'claro'): Promise<PageLog> {
@@ -57,10 +60,10 @@ for (const viewport of [
     await week.getByRole('button', { name: 'Anotar una tarea para esta semana' }).click()
     const dialog = page.getByRole('dialog', { name: 'Anotar una tarea' })
     await expect(dialog.getByRole('textbox', { name: 'Tarea' })).toBeFocused()
-    await dialog.getByRole('textbox', { name: 'Tarea' }).fill('Renovar el SOAT 30 min jueves')
+    await dialog.getByRole('textbox', { name: 'Tarea' }).fill(`Renovar el SOAT 30 min ${TOMORROW}`)
     await expect(dialog.getByRole('button', { name: 'Quitar tiempo 30 min' })).toBeVisible()
     await expect(dialog.getByRole('radio', { name: 'Esta semana' })).toHaveAttribute('aria-checked', 'true')
-    await expect(dialog.getByText('Se anota para esta semana, 30 min, con plazo el jueves.')).toBeVisible()
+    await expect(dialog.getByText(`Se anota para esta semana, 30 min, con plazo el ${TOMORROW}.`)).toBeVisible()
     if (viewport.width === 390) {
       mkdirSync(SHOTS, { recursive: true })
       await settle(page)
@@ -227,5 +230,119 @@ test('in the week view a tray task is dragged onto today', async ({ browser }) =
   await expect.poll(() => patches.length).toBe(1)
   expect(patches[0]).toMatchObject({ plan_date: expect.any(String) })
   await expect(tray.getByText('Sin día · 4')).toBeVisible()
+  await page.close()
+})
+
+async function openAgenda(page: Page, tables = buildFixtures({ onboarded: true })) {
+  await installMocks(page, tables, newLog())
+  await page.addInitScript(
+    ({ key, session }) => {
+      localStorage.setItem(key, JSON.stringify(session))
+      localStorage.setItem('logralo.tour.organizar-ia', '1')
+      sessionStorage.setItem('logralo.backfill-v1', '1')
+    },
+    { key: SESSION_STORAGE_KEY, session: mockSession() },
+  )
+  await page.goto('/calendario')
+}
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+]) {
+  test(`the agenda + creates a task for the week or for the day (${viewport.width}px)`, async ({ browser }) => {
+    const page = await browser.newPage({ viewport })
+    const posts = taskWrites(page, 'POST')
+    await openAgenda(page)
+    const capture = page.getByRole('dialog', { name: 'Anotar una tarea' })
+
+    await page.getByRole('button', { name: 'Agregar a la agenda' }).click()
+    await page.getByRole('dialog', { name: '¿Qué agregas?' }).getByRole('button', { name: 'Tarea', exact: true }).click()
+    await capture.getByRole('textbox', { name: 'Tarea' }).fill('Llamar al banco 30 min')
+    await capture.getByRole('radio', { name: 'Esta semana' }).click()
+    await settle(page)
+    await page.screenshot({ path: test.info().outputPath(`agenda-tarea-${viewport.width}.png`) })
+    await capture.getByRole('button', { name: 'Agregar tarea' }).click()
+    await expect(capture).toBeHidden()
+    await expect(page.getByText('Anotada para esta semana.')).toBeVisible()
+    expect(posts[0]).toMatchObject({ title: 'Llamar al banco', plan_date: null, duration_min: 30, week_start: expect.any(String) })
+
+    await page.getByRole('button', { name: 'Agregar a la agenda' }).click()
+    await page.getByRole('dialog', { name: '¿Qué agregas?' }).getByRole('button', { name: 'Tarea', exact: true }).click()
+    await capture.getByRole('textbox', { name: 'Tarea' }).fill('Regar las matas')
+    await expect(capture.getByRole('radio', { name: 'Hoy' })).toHaveAttribute('aria-checked', 'true')
+    await capture.getByRole('button', { name: 'Agregar tarea' }).click()
+    await expect(capture).toBeHidden()
+    expect(posts[1]).toMatchObject({ title: 'Regar las matas', plan_date: expect.any(String) })
+    await expect(page.getByRole('button', { name: /Regar las matas/ }).first()).toBeVisible()
+    await page.close()
+  })
+}
+
+test('an empty week tray still lets you note a task', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const posts = taskWrites(page, 'POST')
+  await openAgenda(page, { ...buildFixtures({ onboarded: true }), tasks: [] })
+  await page.getByRole('button', { name: 'Semana' }).click()
+  const tray = page.getByRole('region', { name: 'Tareas sin día' })
+  await expect(tray.getByText('Anota lo que debe salir esta semana')).toBeVisible()
+  await settle(page)
+  await page.screenshot({ path: test.info().outputPath('bandeja-vacia-390.png') })
+  await tray.getByRole('button', { name: /Anota lo que debe salir esta semana/ }).click()
+  const capture = page.getByRole('dialog', { name: 'Anotar una tarea' })
+  await expect(capture.getByRole('radio', { name: 'Esta semana' })).toHaveAttribute('aria-checked', 'true')
+  await capture.getByRole('textbox', { name: 'Tarea' }).fill('Renovar el SOAT')
+  await capture.getByRole('button', { name: 'Agregar tarea' }).click()
+  await expect(tray.getByText('Sin día · 1')).toBeVisible()
+  await expect(tray.getByRole('button', { name: 'Anotar una tarea para la semana' })).toBeVisible()
+  expect(posts[0]).toMatchObject({ title: 'Renovar el SOAT', plan_date: null })
+  await page.close()
+})
+
+test('a task for another week is saved in that week', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const posts = taskWrites(page, 'POST')
+  await openAgenda(page)
+  await page.getByRole('button', { name: 'Semana' }).click()
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  const tray = page.getByRole('region', { name: 'Tareas sin día' })
+  await tray.getByRole('button', { name: /Anota lo que debe salir esa semana/ }).click()
+  const capture = page.getByRole('dialog', { name: 'Anotar una tarea' })
+  await expect(capture.getByRole('radio', { name: 'Esa semana' })).toHaveAttribute('aria-checked', 'true')
+  await capture.getByRole('textbox', { name: 'Tarea' }).fill('Pagar el arriendo viernes')
+  await capture.getByRole('button', { name: 'Agregar tarea' }).click()
+  await expect(tray.getByText('Pagar el arriendo')).toBeVisible()
+  const body = posts[0] as { week_start: string; due_date: string }
+  const days = (Date.parse(body.due_date) - Date.parse(body.week_start)) / 86_400_000
+  expect(days).toBe(4)
+  await page.close()
+})
+
+test('a failed save keeps the sheet open with the text and can be retried', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await open(page)
+  let fail = true
+  await page.route('**/rest/v1/tasks*', (route) => {
+    if (fail && route.request().method() === 'POST') {
+      return route.fulfill({
+        status: 500,
+        headers: { 'access-control-allow-origin': '*' },
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'boom' }),
+      })
+    }
+    return route.fallback()
+  })
+  await page.getByRole('region', { name: 'Esta semana' }).getByRole('button', { name: 'Anotar una tarea para esta semana' }).click()
+  const capture = page.getByRole('dialog', { name: 'Anotar una tarea' })
+  const input = capture.getByRole('textbox', { name: 'Tarea' })
+  await input.fill('Renovar el SOAT 30 min')
+  await capture.getByRole('button', { name: 'Agregar tarea' }).click()
+  await expect(capture.getByRole('alert')).toBeVisible()
+  await expect(input).toHaveValue('Renovar el SOAT 30 min')
+  fail = false
+  await capture.getByRole('button', { name: 'Agregar tarea' }).click()
+  await expect(capture).toBeHidden()
+  await expect(page.getByText('Anotada para esta semana.')).toBeVisible()
   await page.close()
 })

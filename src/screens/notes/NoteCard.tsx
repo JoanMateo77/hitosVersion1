@@ -1,5 +1,5 @@
 import type { Goal, Note } from '@/lib/types'
-import { noteExcerpt, noteHeading, notePlace } from '@/domain/notes'
+import { noteDateLabel, noteExcerpt, noteHeading, notePlace } from '@/domain/notes'
 import { previewItems } from '@/domain/noteItems'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { IconCheck, IconPin } from '@/components/icons'
@@ -104,12 +104,17 @@ export function NoteCard({
             .join(' · ')}
         </span>
       )}
-      {showPlace && note.archivedAt === null && (
-        <span className={area ? 'note-card__place' : 'tag'}>
-          {area && <NicheIcon area={area} size={13} />}
-          {notePlaceLabel(note, goals)}
-        </span>
-      )}
+      <span className="note-card__foot">
+        {showPlace && note.archivedAt === null && (
+          <span className={area ? 'note-card__place' : 'tag'}>
+            {area && <NicheIcon area={area} size={13} />}
+            <span className="note-card__place-name">{notePlaceLabel(note, goals)}</span>
+          </span>
+        )}
+        <time className="note-card__date" dateTime={note.updatedAt}>
+          {noteDateLabel(note.updatedAt)}
+        </time>
+      </span>
     </article>
   )
 }

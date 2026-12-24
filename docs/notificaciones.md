@@ -27,7 +27,7 @@ Edge Functions → **Secrets** → agregar:
 |---|---|
 | `VAPID_PUBLIC_KEY` | `BPtKL0EDHswTkyiOKfHrgKdaWRSfMjAgkz9y8T981ymfE2y91IWWNcpMLIvWaWjqsNM5EIdfgfUG9Z2NwLWWT84` |
 | `VAPID_PRIVATE_KEY` | (la clave privada que te pasó Claude en el chat — guárdala también en tu gestor de contraseñas; NUNCA va al repo) |
-| `VAPID_SUBJECT` | `mailto:joanmateo1102@gmail.com` |
+| `VAPID_SUBJECT` | `mailto:tu-correo@ejemplo.com` |
 | `CRON_SECRET` | un texto largo aleatorio que inventes (es la llave del cron) |
 
 ## 4. Programar el cron (cada 5 minutos)

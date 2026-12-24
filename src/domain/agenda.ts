@@ -129,25 +129,6 @@ export function freeGapsMinutes(
   return gaps
 }
 
-/**
- * Huecos libres: recibe los ítems CON hora ya ordenados por inicio y devuelve
- * índice → minutos libres ANTES de ese ítem. Solo huecos de `minMinutes` o
- * más (45 por defecto), medidos desde el fin del anterior (o su inicio si no
- * tiene fin) hasta el inicio del siguiente; los solapes (gap <= 0) se ignoran.
- */
-export function freeGaps(
-  items: Array<{ start: string; end: string | null }>,
-  minMinutes = 45,
-): Map<number, number> {
-  return freeGapsMinutes(
-    items.map((it) => ({
-      startMin: timeToMinutes(it.start),
-      endMin: timeToMinutes(it.end ?? it.start),
-    })),
-    minMinutes,
-  )
-}
-
 /** Duración visual mínima: un ítem puntual (sin fin) ocupa media hora. */
 const MIN_EFFECTIVE_MINUTES = 30
 

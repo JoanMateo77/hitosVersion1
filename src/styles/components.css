@@ -65,9 +65,6 @@
 .stack--lg {
   --gap: var(--s4);
 }
-.stack--xl {
-  --gap: var(--s6);
-}
 .row {
   display: flex;
   align-items: center;
@@ -92,9 +89,6 @@ fieldset.row {
 }
 .row--sm {
   --gap: var(--s1);
-}
-.row--lg {
-  --gap: var(--s4);
 }
 .row--between {
   justify-content: space-between;
@@ -430,7 +424,7 @@ fieldset.row {
 .check::after {
   content: '';
   position: absolute;
-  inset: -8px;
+  inset: -10px;
 }
 .check:active {
   transform: scale(0.86);
@@ -441,15 +435,6 @@ fieldset.row {
   border-color: var(--state-ok);
   color: var(--state-ok-ink);
   animation: check-pop var(--dur-state) var(--ease-spring);
-}
-
-/* Glyph de nicho en la fila de hábito: alinea el ícono con la primera línea
-   del título, como en la tarjeta de sesión. */
-.today-habit__glyph {
-  flex: none;
-  display: inline-flex;
-  margin-top: 5px;
-  color: var(--niche, var(--text-muted));
 }
 
 /* Etiqueta de origen / área */
@@ -687,8 +672,10 @@ fieldset.row {
   cursor: pointer;
   transition: background var(--dur-tap) var(--ease-out);
 }
-.roadmap__label-hit:hover {
-  background: var(--surface-2);
+@media (hover: hover) {
+  .roadmap__label-hit:hover {
+    background: var(--surface-2);
+  }
 }
 .roadmap__label {
   color: var(--text-muted);
@@ -723,54 +710,6 @@ fieldset.row {
   animation: celebrate-pop var(--dur-layout) var(--ease-spring) both;
   /* Escalonado: cada nodo entra 120 ms después del anterior (--i lo pone el JSX). */
   animation-delay: calc(240ms + var(--i, 0) * 120ms);
-}
-
-/* Legacy (clases del viejo roadmap, dejadas como no-op para no romper otros usos) */
-.roadmap__step {
-  display: flex;
-  gap: var(--s3);
-  align-items: flex-start;
-  position: relative;
-  padding-bottom: var(--s4);
-}
-.roadmap__step:last-child {
-  padding-bottom: 0;
-}
-.roadmap__node {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-pill);
-  border: 2px solid var(--border);
-  background: var(--surface);
-  color: var(--text-faint);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  z-index: 1;
-}
-.roadmap__step--current .roadmap__node {
-  border-color: var(--success);
-  color: var(--success);
-}
-.roadmap__step--done .roadmap__node {
-  background: var(--success);
-  border-color: var(--success);
-  color: var(--on-primary);
-}
-/* Hito tocable (cuando el camino es interactivo) */
-.roadmap__hit {
-  display: flex;
-  gap: var(--s3);
-  align-items: flex-start;
-  width: 100%;
-  padding: 0;
-  text-align: left;
-  background: none;
-  border: none;
-  color: inherit;
 }
 
 /* ---- Barra inferior (móvil/tablet) --------------------------------------
@@ -925,7 +864,8 @@ fieldset.row {
 }
 .alert--warn {
   background: var(--warning-soft);
-  color: var(--warning);
+  /* El ámbar sobre su propio fondo no llega a 4.5:1; el tono lo dan fondo y borde. */
+  color: var(--text);
   border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
 }
 
@@ -1075,8 +1015,10 @@ fieldset.row {
   text-overflow: ellipsis;
   transition: background-color var(--dur-tap) var(--ease-out), color var(--dur-tap) var(--ease-out);
 }
-.seg__btn:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .seg__btn:hover {
+    color: var(--text);
+  }
 }
 .seg__btn--active {
   background-color: var(--surface);
@@ -1145,11 +1087,6 @@ fieldset.row {
 .cal-dot--goal {
   background: var(--primary);
 }
-.cal-cell__more {
-  font-size: 9px;
-  line-height: 1;
-  color: var(--text-muted);
-}
 
 .cal-day__label {
   font-weight: 700;
@@ -1171,18 +1108,6 @@ fieldset.row {
   border-radius: var(--radius);
   color: var(--text);
 }
-.ev__time {
-  flex: none;
-  min-width: 48px;
-  padding-top: 2px;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-muted);
-}
-.ev__title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
 
 .iconbtn--sm {
   width: 36px;
@@ -1193,13 +1118,13 @@ fieldset.row {
 .iconbtn--sm::after {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: -5px;
 }
 
 /* ---- Bottom sheet (editor de evento) ------------------------------------ */
 .sheet {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--kb, 0px);
   z-index: 40;
   display: flex;
   align-items: flex-end;
@@ -1209,8 +1134,8 @@ fieldset.row {
   position: relative;
   width: 100%;
   max-width: var(--app-width);
-  /* dvh se contrae cuando el teclado abre — el sheet no se "corta" abajo. */
-  max-height: 88dvh;
+  /* Con el teclado abierto, el alto es el que queda a la vista (--vvh). */
+  max-height: min(88dvh, calc(var(--vvh, 100dvh) - var(--safe-top) - 8px));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -1223,6 +1148,10 @@ fieldset.row {
   /* El arrastre escribe transform inline; al soltar cerca, vuelve con esto. */
   transition: transform var(--dur-state) var(--ease-out);
   touch-action: pan-y;
+}
+/* El teclado ya cubre la zona segura de abajo. */
+:where(.sheet[data-keyboard]) .sheet__panel {
+  padding-bottom: var(--s4);
 }
 /* Grabber: la zona que dice "esto es una hoja, puedes arrastrarla". Es un
    elemento real (no un ::before del panel) con touch-action: none, así el
@@ -1292,6 +1221,8 @@ fieldset.row {
   }
 }
 select.input {
+  /* Por debajo de 16 px iOS hace zoom al enfocar. */
+  font-size: 16px;
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%239fadc9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
@@ -1484,6 +1415,44 @@ select.input {
   text-decoration: none;
 }
 
+/* Zona táctil de 44 px de alto sin cambiar cómo se ve el control. Las que
+   abren un selector nativo quedan fuera: la capa taparía su campo. */
+.btn--sm,
+.chip:not(.tsheet__date),
+.avatar-link,
+.hab-hint__done,
+.hsheet-link,
+.hsheet-lead,
+.hsheet-step-btn,
+.hdet-month__arrow,
+.mstone__title,
+.coach-composer button,
+.session-plan__check {
+  position: relative;
+}
+.btn--sm::after,
+.btn--link::after,
+.chip:not(.tsheet__date)::after,
+.avatar-link::after,
+.hab-hint__done::after,
+.hsheet-link::after,
+.hsheet-lead::after,
+.hsheet-step-btn::after,
+.hdet-month__arrow::after,
+.mstone__title::after,
+.coach-composer button::after,
+.session-plan__check::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  min-width: 44px;
+  height: 100%;
+  min-height: 44px;
+  transform: translate(-50%, -50%);
+}
+
 /* Barra lateral (escritorio): oculta por defecto, se enciende en el breakpoint */
 .sidenav {
   display: none;
@@ -1515,8 +1484,10 @@ select.input {
   font-size: var(--fs-sm);
   text-align: left;
 }
-.themeswitch__btn:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .themeswitch__btn:hover {
+    color: var(--text);
+  }
 }
 .themeswitch__btn--active {
   background: var(--surface);
@@ -1888,9 +1859,11 @@ select.input:focus {
   cursor: pointer;
   transition: background var(--dur-tap) var(--ease-out), color var(--dur-tap) var(--ease-out);
 }
-.hint__close:hover {
-  background: var(--surface-2);
-  color: var(--text);
+@media (hover: hover) {
+  .hint__close:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
 }
 .hint__close:focus-visible {
   outline-offset: -4px;
@@ -1912,6 +1885,8 @@ select.input:focus {
   bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--s4));
   transform: translateX(-50%);
   z-index: 100;
+  /* Sin esto, left: 50% la limita a media pantalla y parte frases cortas. */
+  width: max-content;
   max-width: min(440px, calc(100vw - var(--s5) * 2));
   padding: var(--s3) var(--s4);
   border-radius: var(--radius);
@@ -1956,8 +1931,10 @@ select.input:focus {
   font-weight: 750;
   transition: background-color var(--dur-tap) var(--ease-out);
 }
-.toast__action:hover {
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
+@media (hover: hover) {
+  .toast__action:hover {
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+  }
 }
 .toast__action:active {
   transform: scale(0.97);
@@ -2140,18 +2117,6 @@ select.input:focus {
   outline-offset: -4px;
 }
 
-/* Sección colapsable de metas terminadas/archivadas en la pantalla de Metas. */
-.goals-finished {
-  margin-top: var(--s5);
-}
-.goals-finished__summary {
-  cursor: pointer;
-  padding: var(--s2) 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 /* Progreso: línea de tiempo del camino recorrido. */
 
 .timeline {
@@ -2201,8 +2166,10 @@ select.input:focus {
   cursor: pointer;
   transition: border-color var(--dur-tap) var(--ease-out), transform var(--dur-tap) var(--ease-out);
 }
-.timeline__card:hover {
-  border-color: var(--border);
+@media (hover: hover) {
+  .timeline__card:hover {
+    border-color: var(--border);
+  }
 }
 .timeline__card:active {
   transform: scale(0.99);
@@ -2410,21 +2377,8 @@ select.input:focus {
   gap: var(--s3);
   align-items: flex-start;
 }
-.coach__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--primary-soft);
-  color: var(--action-text);
-}
 .coach__cta {
   justify-self: start;
-}
-.coach__loading {
-  color: var(--action-text);
 }
 .coach__q {
   border: none;
@@ -2463,7 +2417,12 @@ select.input:focus {
   cursor: pointer;
   transition: background var(--dur-tap) var(--ease-out), border-color var(--dur-tap) var(--ease-out);
 }
-.mstone-ghost:hover,
+@media (hover: hover) {
+  .mstone-ghost:hover {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+  }
+}
 .mstone-ghost:focus-visible {
   background: var(--primary-soft);
   border-color: var(--primary);
@@ -2506,28 +2465,6 @@ select.input:focus {
   cursor: pointer;
 }
 
-/* --- Mini-cadena de la semana (Hábitos): un punto por día --- */
-.weekstrip__dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-.weekstrip__dot--done {
-  background: var(--success);
-}
-.weekstrip__dot--partial {
-  background: var(--warning);
-}
-.weekstrip__dot--missed {
-  background: var(--surface-3);
-}
-.weekstrip__dot--future {
-  border: 1.5px dashed var(--border);
-}
-.weekstrip__dot--free {
-  border: 1px solid var(--border-soft);
-}
-
 /* ============================================================================
    Jerarquía 2026-06: cabeceras consistentes, secciones con cabeza propia y
    layouts de escritorio reales (Hoy y Perfil dejan de ser un stack móvil
@@ -2553,36 +2490,8 @@ select.input:focus {
   margin-top: var(--s6);
 }
 
-/* Meta-línea de la cabecera (fecha + racha) — una sola línea, bien alineada. */
-.screen__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  margin-bottom: var(--s1);
-}
-
-/* Aviso contextual (sesión sin confirmar / meta olvidada): tarjeta con
-   borde ámbar coherente, sin inline styles. */
-.card--warn {
-  border-color: color-mix(in srgb, var(--warning) 55%, var(--border-soft));
-}
-.card--danger {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border-soft));
-}
-
 /* Utilidades de separación (reemplazan margin-top inline repetidos). */
-.mt-1 { margin-top: var(--s1); }
-.mt-2 { margin-top: var(--s2); }
-.mt-3 { margin-top: var(--s3); }
-.mt-4 { margin-top: var(--s4); }
-.mt-5 { margin-top: var(--s5); }
-.mt-6 { margin-top: var(--s6); }
-.mt-8 { margin-top: var(--s8); }
-.mb-3 { margin-bottom: var(--s3); }
 .mb-4 { margin-bottom: var(--s4); }
-.m-0 { margin: 0; }
 
 /* --- Perfil: grilla de tarjetas en escritorio ------------------------------ */
 .settings-grid {
@@ -2602,9 +2511,6 @@ select.input:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s5);
     align-items: start;
-  }
-  .settings-grid > .settings-grid__wide {
-    grid-column: 1 / -1;
   }
 }
 
@@ -2708,20 +2614,6 @@ select.input:focus {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--s1);
-}
-/* Avance de lectura de la colección, en el color del área. */
-.learn-card__bar {
-  height: 5px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.learn-card__bar span {
-  display: block;
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--niche, var(--success));
-  transition: width var(--dur-layout) var(--ease-out);
 }
 
 /* "Sigue: …" — el próximo paso concreto, no solo un contador. */
@@ -2896,6 +2788,9 @@ select.input:focus {
   width: 20px;
   height: 20px;
   margin-top: 0;
+}
+.check--sm::after {
+  inset: -14px;
 }
 /* "hecha" celebra en verde, coherente con los checks de cumplido. */
 .tag--done {
@@ -3250,11 +3145,6 @@ select.input:focus {
   margin: 0;
   width: 100%;
   text-align: center;
-}
-.dayplan-footer__note {
-  margin: 0;
-  color: var(--action-text);
-  font-weight: 600;
 }
 .dayplan-applied {
   width: 100%;
@@ -4019,4 +3909,29 @@ button.ag-row:active,
   height: auto;
   line-height: 1.35;
   padding-block: 8px;
+}
+
+/* ---- Confirmación de cambios sin guardar (useDiscardGuard) -------------- */
+.discard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+}
+.discard__text {
+  margin: 0;
+  font-weight: 600;
+}
+.discard__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.session-back {
+  align-self: center;
+  min-height: 44px;
 }

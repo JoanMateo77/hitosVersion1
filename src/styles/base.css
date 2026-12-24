@@ -125,7 +125,6 @@ ul {
   /* Pero el contenido editable / leíble sí — devolvemos selección donde toca. */
   .input,
   .textarea,
-  .task__title,
   .screen__title,
   .screen__subtitle,
   p,
@@ -188,4 +187,19 @@ ul {
   .celebrate-pop {
     animation: none !important;
   }
+}
+
+/* ---- Solo lectores de pantalla -------------------------------------------
+   Texto que existe para el lector de pantalla (legend de un fieldset, la
+   descripción de un anillo decorativo) pero no debe ocupar espacio visual. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

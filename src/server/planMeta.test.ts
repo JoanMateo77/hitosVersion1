@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { createMemoryQuota, handlePlanMeta, type PlanMetaDeps } from './planMeta'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryQuota, createSupabaseVerifier, handlePlanMeta, MAX_ANSWERS, MAX_BODY_CHARS, type PlanMetaDeps } from './planMeta'
 import type { GoalPlan } from '../domain/goalPlan'
 
 const plan: GoalPlan = { schemaVersion: 1, summary: 's', weeklyMinutes: 60, stages: [] }
@@ -16,7 +16,7 @@ function deps(over: Partial<PlanMetaDeps> = {}): PlanMetaDeps {
       chat: vi.fn(async () => ({ reply: 'Hola', proposal: null })),
       criteria: vi.fn(async () => [{ text: 'Tengo la moto', why: 'Resultado' }]),
       goalType: vi.fn(async () => ({ key: 'finanzas', reason: 'Quieres comprar algo', alternatives: [] })),
-      day: vi.fn(async () => ({ reply: 'Armé tu día.', items: [], questions: [], assumptions: [] })),
+      day: vi.fn(async () => ({ reply: 'Armé tu día.', items: [], questions: [], assumptions: [], removed: [], limits: null, wantsChange: false })),
       week: vi.fn(async () => ({ reply: 'Repartí tu semana.', assignments: [], notes: [] })),
     },
     takeQuota: () => refund,
@@ -229,7 +229,7 @@ describe('acción day', () => {
     const d = deps()
     const res = await handlePlanMeta(req(dayBody()), d)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ reply: 'Armé tu día.', items: [], questions: [], assumptions: [] })
+    expect(await res.json()).toMatchObject({ reply: 'Armé tu día.', items: [], questions: [], assumptions: [] })
     expect(d.planner?.day).toHaveBeenCalledWith(
       expect.objectContaining({
         date: '2026-11-09',
@@ -339,5 +339,45 @@ describe('acción week', () => {
     expect((await handlePlanMeta(req(weekBody({ today: 'hoy' })), d)).status).toBe(400)
     expect((await handlePlanMeta(req(weekBody({ message: 'a'.repeat(601) })), d)).status).toBe(400)
     expect(take).not.toHaveBeenCalled()
+  })
+})
+
+describe('topes del pedido', () => {
+  it('un cuerpo enorme es 413 y no cobra', async () => {
+    const takeQuota = vi.fn(() => refund)
+    const res = await handlePlanMeta(req({ title: 'x'.repeat(MAX_BODY_CHARS) }), deps({ takeQuota }))
+    expect(res.status).toBe(413)
+    expect(takeQuota).not.toHaveBeenCalled()
+  })
+
+  it('recorta la cantidad de respuestas', async () => {
+    const d = deps()
+    const answers = Array.from({ length: MAX_ANSWERS + 5 }, (_, i) => ({ question: `q${i}`, answer: 'a' }))
+    await handlePlanMeta(req({ title: 'x', answers }), d)
+    expect(vi.mocked(d.planner!.plan).mock.calls[0][0].answers).toHaveLength(MAX_ANSWERS)
+  })
+})
+
+describe('createSupabaseVerifier', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('registra el fallo de red, que no es un token inválido', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('timeout'))))
+    expect(await createSupabaseVerifier('https://x.test', 'k')('t')).toBeNull()
+    expect(log).toHaveBeenCalledWith('[plan-meta] no se pudo verificar la sesión:', 'timeout')
+  })
+
+  it('registra un 5xx de Auth pero no un token inválido', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
+    await createSupabaseVerifier('https://x.test', 'k')('t')
+    expect(log).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
+    expect(await createSupabaseVerifier('https://x.test', 'k')('t')).toBeNull()
+    expect(log).toHaveBeenCalledWith('[plan-meta] no se pudo verificar la sesión:', 'HTTP 503')
   })
 })

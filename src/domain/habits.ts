@@ -1,8 +1,8 @@
 import type { Habit, HabitCheck, HabitColor, HabitSkip, NicheId } from '@/lib/types'
 import { weekdayMon0 } from '@/domain/commitment'
-import { currentStreakCommitted } from '@/domain/sessions'
+import { bestStreak, currentStreak, type DayMark, type MarkOf } from '@/domain/streak'
 import { NICHES } from '@/domain/niches'
-import { addDays, daysUntil, formatTime12, parseISO, startOfMonth, todayISO } from '@/lib/date'
+import { addDays, daysUntil, formatTime12, parseISO, startOfMonth } from '@/lib/date'
 import { WEEKDAY_SHORT } from '@/domain/weekdays'
 
 /**
@@ -15,9 +15,6 @@ import { WEEKDAY_SHORT } from '@/domain/weekdays'
  * Un hábito puede estar pausado (`pausedUntil`) o tener días saltados: esos
  * días no aplican, así que no rompen la racha ni salen en "Por hacer".
  */
-
-/** Todos los índices de día, para tratar "weekdays vacío" como diario. */
-const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
 
 /* ===== Saltos ("saltar hoy") ============================================== */
 
@@ -269,7 +266,7 @@ export function habitTogglePlan(
 
 /**
  * Fechas en las que el hábito quedó COMPLETO (todas sus repeticiones): es el
- * Set que esperan habitStreak y habitWeek. Para hábitos de una vez al día
+ * Set de días cumplidos del hábito. Para hábitos de una vez al día
  * equivale a "fechas con marca", como siempre.
  */
 export function habitCompleteDates(habit: Habit, checks: HabitCheck[]): Set<string> {
@@ -287,23 +284,6 @@ export function habitCompleteDates(habit: Habit, checks: HabitCheck[]): Set<stri
 /* ===== Rachas ============================================================= */
 
 /**
- * Racha actual del hábito contando SOLO días aplicables: los días en que no
- * toca no la rompen ni la suman, y el hoy sin marcar todavía no rompe (queda
- * "en juego" hasta fin del día). Es la misma semántica que la racha de
- * sesiones comprometidas, así que la reutilizamos mapeando "vacío = diario".
- *
- * `checkDates` son las fechas en que el hábito quedó COMPLETO (todas sus
- * repeticiones): para multi-slot, pásalo desde habitCompleteDates.
- */
-export function habitStreak(checkDates: Set<string>, weekdays: number[], todayISO: string): number {
-  const applicable = new Set(weekdays.length === 0 ? ALL_WEEKDAYS : weekdays)
-  return currentStreakCommitted(checkDates, applicable, todayISO)
-}
-
-/** Tope de días que se recorren hacia atrás al calcular rachas (un año). */
-const STREAK_WINDOW = 365
-
-/**
  * Racha actual del hábito respetando pausa y saltos: los días en que no toca
  * (o que están pausados o saltados) se saltan sin romperla, y hoy sin marcar
  * tampoco rompe.
@@ -318,39 +298,26 @@ export function habitStreakOf(
   skips: Set<string>,
   today: string,
 ): number {
-  const done = habitCompleteDates(habit, checks)
-  let cursor = today
-  if (!done.has(cursor)) cursor = addDays(cursor, -1)
-  let streak = 0
-  let pastPause = false
-  for (let i = 0; i < STREAK_WINDOW; i++) {
-    if (done.has(cursor)) {
-      streak++
-      pastPause = true
-    } else if (appliesOnWalk(habit, cursor, skips, pastPause ? appliesByWeekday : habitAppliesOn)) {
-      break
-    }
-    cursor = addDays(cursor, -1)
-  }
-  return streak
+  return currentStreak(today, habitMark(habit, checks, skips))
 }
 
-/** Chequeo de aplicabilidad tal como lo piden habitStreakOf y habitBestStreak. */
-type AppliesCheck = (habit: Habit, dateISO: string, skips?: Set<string>) => boolean
+/** Ver habitStreakOf: `pastPause` depende de recorrer los días hacia atrás. */
+function habitMark(habit: Habit, checks: HabitCheck[], skips: Set<string>): MarkOf {
+  const done = habitCompleteDates(habit, checks)
+  let pastPause = false
+  return (date) => {
+    if (done.has(date)) {
+      pastPause = true
+      return 'done'
+    }
+    const applies = pastPause ? appliesByWeekday(habit, date, skips) : habitAppliesOn(habit, date, skips)
+    return applies ? 'missed' : 'neutral'
+  }
+}
 
-/**
- * Aplicabilidad durante un recorrido hacia atrás (ver habitStreakOf). En vez
- * de un booleano que elija internamente la regla, quien recorre pasa el
- * chequeo que toca (con pausa o sin ella) según ya haya cruzado el primer día
- * cumplido.
- */
-function appliesOnWalk(
-  habit: Habit,
-  dateISO: string,
-  skips: Set<string>,
-  appliesCheck: AppliesCheck,
-): boolean {
-  return appliesCheck(habit, dateISO, skips)
+/** La racha actual más larga entre varios hábitos; 0 si no hay. */
+export function topHabitStreak(habits: Habit[], checks: HabitCheck[], skips: Set<string>, today: string): number {
+  return Math.max(0, ...habits.map((h) => habitStreakOf(h, checks, skips, today)))
 }
 
 /**
@@ -365,23 +332,7 @@ export function habitBestStreak(
   fromISO: string,
   toISO: string,
 ): number {
-  if (fromISO > toISO) return 0
-  const done = habitCompleteDates(habit, checks)
-  let best = 0
-  let run = 0
-  let pastPause = false
-  let cursor = toISO
-  while (cursor >= fromISO) {
-    if (done.has(cursor)) {
-      run++
-      if (run > best) best = run
-      pastPause = true
-    } else if (appliesOnWalk(habit, cursor, skips, pastPause ? appliesByWeekday : habitAppliesOn)) {
-      run = 0
-    }
-    cursor = addDays(cursor, -1)
-  }
-  return best
+  return bestStreak(fromISO, toISO, habitMark(habit, checks, skips))
 }
 
 /* ===== Mes (estadísticas y cuadrícula) ==================================== */
@@ -484,7 +435,7 @@ export function habitMonthGrid(
     else if (skips.has(skipKey(habit.id, date))) state = 'skipped'
     else if (!appliesInHistory(habit, date, skips, today)) state = 'free'
     else if (count > 0) state = 'partial'
-    // Hoy sin marcar todavía se puede cumplir: misma regla que habitWeek.
+    // Hoy sin marcar todavía se puede cumplir.
     else if (date >= today) state = 'future'
     else state = 'missed'
     cells.push({ date, state })
@@ -621,17 +572,16 @@ export function weekRings(
   return rings
 }
 
-/** Estado de un día completo: todos los aplicables hechos, alguno pendiente
- *  o ninguno aplicable (ese día ni suma ni rompe). */
-function dayCompletion(
+/** Un día suma si todos sus hábitos aplicables están completos; sin aplicables, no cuenta. */
+function dayMark(
   habits: Habit[],
   checks: HabitCheck[],
   skips: Set<string>,
   date: string,
-): 'complete' | 'incomplete' | 'none' {
+): DayMark {
   const due = habitsCountingOn(habits, checks, date, skips)
-  if (due.length === 0) return 'none'
-  return due.every((h) => habitIsComplete(h, checks, date)) ? 'complete' : 'incomplete'
+  if (due.length === 0) return 'neutral'
+  return due.every((h) => habitIsComplete(h, checks, date)) ? 'done' : 'missed'
 }
 
 /**
@@ -645,16 +595,7 @@ export function habitsDayStreak(
   today: string,
 ): number {
   if (habits.every((h) => h.archivedAt !== null)) return 0
-  let cursor = today
-  if (dayCompletion(habits, checks, skips, cursor) !== 'complete') cursor = addDays(cursor, -1)
-  let streak = 0
-  for (let i = 0; i < STREAK_WINDOW; i++) {
-    const state = dayCompletion(habits, checks, skips, cursor)
-    if (state === 'complete') streak++
-    else if (state === 'incomplete') break
-    cursor = addDays(cursor, -1)
-  }
-  return streak
+  return currentStreak(today, (date) => dayMark(habits, checks, skips, date))
 }
 
 /** Fracción del subtítulo de la cabecera: hábitos completos hoy / aplicables. */
@@ -667,29 +608,4 @@ export function todayHeadline(
   const due = habitsCountingOn(habits, checks, today, skips)
   const done = due.filter((h) => habitIsComplete(h, checks, today)).length
   return { done, total: due.length }
-}
-
-/**
- * Estado de los 7 días de la semana (lunes primero) para la franja semanal.
- * `checkDates` = fechas con el hábito COMPLETO (ver habitCompleteDates):
- * - done: completo (gana incluso si el día ya no aplica: el trabajo hecho se respeta)
- * - free: no aplica ese día
- * - due: aplica y es hoy o futuro sin marcar (todavía se puede cumplir)
- * - missed: aplicaba, el día pasó y no se marcó
- */
-export function habitWeek(
-  checkDates: Set<string>,
-  habit: Habit,
-  weekStartISO: string,
-): ('done' | 'missed' | 'due' | 'free')[] {
-  const today = todayISO()
-  const week: ('done' | 'missed' | 'due' | 'free')[] = []
-  for (let i = 0; i < 7; i++) {
-    const date = addDays(weekStartISO, i)
-    if (checkDates.has(date)) week.push('done')
-    else if (!habitAppliesOn(habit, date)) week.push('free')
-    else if (date >= today) week.push('due')
-    else week.push('missed')
-  }
-  return week
 }

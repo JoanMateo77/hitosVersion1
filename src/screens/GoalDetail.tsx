@@ -7,6 +7,7 @@ import {
   deleteMilestone,
   listMilestones,
   reorderMilestones,
+  restoreMilestone,
   setMilestoneDone,
   updateMilestoneFields,
 } from '@/services/milestones'
@@ -73,6 +74,7 @@ import { PathIllustration } from '@/components/PathIllustration'
 import { Disclosure } from '@/components/Disclosure'
 import { GoalNotes } from '@/screens/notes/GoalNotes'
 import { sessionCache } from '@/lib/sessionCache'
+import { useDiscardGuard } from '@/hooks/useDiscardGuard'
 import { useCacheMirror } from '@/hooks/useCacheMirror'
 import { getGoalAi, type GoalAi } from '@/services/goalCoach'
 import { applyStageChanges, type ChatContext, type StageChange } from '@/domain/coachChat'
@@ -556,7 +558,7 @@ export function GoalDetail() {
         toast('Archivada.')
       }
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'No se pudo actualizar la meta.', 'warning')
+      toast(friendlyError(err, 'No se pudo actualizar la meta.'), 'warning')
     } finally {
       setUpdating(false)
     }
@@ -580,10 +582,13 @@ export function GoalDetail() {
       setMilestones((prev) =>
         prev.map((m) => (m.doneAt === null ? { ...m, doneAt: new Date().toISOString() } : m)),
       )
-    } catch {
-      /* si alguna falla, igual cerramos: el usuario decidió lograrla */
-    } finally {
+    } catch (err) {
+      // No se cierra con el camino a medias: se muestra lo que sí quedó marcado.
+      const fresh = await listMilestones(goal!.id).catch(() => null)
+      if (fresh) setMilestones(fresh)
+      toast(friendlyError(err, 'No se pudieron marcar todas las etapas. Inténtalo de nuevo.'), 'warning')
       setUpdating(false)
+      return
     }
     void changeStatus('done')
   }
@@ -621,14 +626,26 @@ export function GoalDetail() {
     }
   }
 
+  /** Aviso de algo que no se guardó, con "Reintentar" para no volver a escribirlo. */
+  function toastRetry(message: string, retry: () => void) {
+    toast(message, 'warning', { action: { label: 'Reintentar', onAction: retry } })
+  }
+
+  async function patchStage(m: Milestone, fields: Parameters<typeof updateMilestoneFields>[1], failed: string) {
+    try {
+      const updated = await updateMilestoneFields(m.id, fields)
+      setMilestones((prev) => prev.map((x) => (x.id === m.id ? updated : x)))
+    } catch {
+      toastRetry(failed, () => void patchStage(m, fields, failed))
+    }
+  }
+
   async function renameMilestone(m: Milestone, title: string) {
-    const updated = await updateMilestoneFields(m.id, { title }).catch(() => null)
-    if (updated) setMilestones((prev) => prev.map((x) => (x.id === m.id ? updated : x)))
+    await patchStage(m, { title }, 'No se pudo cambiar el nombre de la etapa.')
   }
 
   async function dateMilestone(m: Milestone, date: string | null) {
-    const updated = await updateMilestoneFields(m.id, { targetDate: date }).catch(() => null)
-    if (updated) setMilestones((prev) => prev.map((x) => (x.id === m.id ? updated : x)))
+    await patchStage(m, { targetDate: date }, 'No se pudo guardar la fecha de la etapa.')
   }
 
   async function moveMilestone(m: Milestone, dir: -1 | 1) {
@@ -640,22 +657,40 @@ export function GoalDetail() {
     ;[next[index], next[j]] = [next[j], next[index]]
     const renumbered = next.map((x, position) => ({ ...x, position }))
     setMilestones(renumbered)
-    await reorderMilestones(renumbered.map((x) => ({ id: x.id, position: x.position }))).catch(() =>
-      toast('No se pudo reordenar.', 'warning'),
-    )
+    await reorderMilestones(renumbered.map((x) => ({ id: x.id, position: x.position }))).catch(() => {
+      setMilestones(list)
+      toast('No se pudo reordenar.', 'warning')
+    })
   }
 
   async function removeMilestone(m: Milestone) {
-    // Confirmar antes de borrar: quitar una etapa es destructivo y no hay deshacer.
-    if (!window.confirm(`¿Quitar la etapa “${m.title}”? No se puede deshacer.`)) return
     setMilestones((prev) => prev.filter((x) => x.id !== m.id))
-    await deleteMilestone(m.id).catch(() => toast('No se pudo quitar la etapa.', 'warning'))
+    try {
+      await deleteMilestone(m.id)
+      toast('Etapa quitada.', 'default', { action: { label: 'Deshacer', onAction: () => void bringBackStage(m) } })
+    } catch {
+      setMilestones((prev) => [...prev, m])
+      toast('No se pudo quitar la etapa.', 'warning')
+    }
+  }
+
+  async function bringBackStage(m: Milestone) {
+    try {
+      const back = await restoreMilestone(m)
+      setMilestones((prev) => [...prev, back])
+    } catch {
+      toastRetry('No se pudo devolver la etapa.', () => void bringBackStage(m))
+    }
   }
 
   async function appendMilestone(title: string) {
     if (!goal) return
-    const created = await addMilestone(userId, goal.id, title, milestones.length).catch(() => null)
-    if (created) setMilestones((prev) => [...prev, created])
+    try {
+      const created = await addMilestone(userId, goal.id, title, milestones.length)
+      setMilestones((prev) => [...prev, created])
+    } catch {
+      toastRetry('No se pudo agregar la etapa.', () => void appendMilestone(title))
+    }
   }
 
   // ----- Compromiso -----
@@ -766,17 +801,6 @@ export function GoalDetail() {
   if (editing) {
     return (
       <div className="screen">
-        <BackButton
-          label="Atrás"
-          onClick={() => {
-            // Volver atrás es descartar a propósito: el borrador no debe volver.
-            clearFormDraft(`logralo.goal-edit.${goal.id}`)
-            setEditing(false)
-          }}
-        />
-        <header className="screen__header" style={{ marginTop: 'var(--s4)' }}>
-          <h1 className="screen__title">Editar meta</h1>
-        </header>
         <GoalEditor goal={goal} onCancel={() => setEditing(false)} onSave={saveEdit} onGoalChange={setGoal} />
       </div>
     )
@@ -1340,12 +1364,31 @@ function GoalEditor({
       })
   }
 
-  function cancel() {
+  const dirty =
+    title !== goal.title ||
+    why !== (goal.why ?? '') ||
+    targetDate !== (goal.targetDate ?? '') ||
+    area !== goal.area ||
+    criteria !== (goal.successCriteria ?? '') ||
+    color !== goal.color ||
+    coverOnCard !== goal.coverOnCard
+  const { guard, prompt } = useDiscardGuard(dirty && !saving)
+
+  function discard() {
     clearFormDraft(draftKey)
     onCancel()
   }
 
+  function cancel() {
+    if (guard()) discard()
+  }
+
   return (
+    <>
+    <BackButton label="Atrás" onClick={cancel} />
+    <header className="screen__header" style={{ marginTop: 'var(--s4)' }}>
+      <h1 className="screen__title">Editar meta</h1>
+    </header>
     <div className="stack stack--lg">
       <div className="field">
         <label className="field__label" htmlFor="edit-title">
@@ -1443,6 +1486,7 @@ function GoalEditor({
           {error}
         </div>
       )}
+      {prompt(discard)}
       <div className="stack stack--sm">
         <button className="btn btn--primary btn--block" disabled={!title.trim() || saving} onClick={submit}>
           {saving ? 'Guardando…' : 'Guardar cambios'}
@@ -1452,5 +1496,6 @@ function GoalEditor({
         </button>
       </div>
     </div>
+    </>
   )
 }

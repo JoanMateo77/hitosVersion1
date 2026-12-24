@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { IconCalendar, IconFlame, IconGoals, IconNote, IconToday } from '@/components/icons'
 import { withViewTransition } from '@/lib/viewTransition'
+import { scrollToStart } from '@/lib/scroll'
 
 // 5 pestañas máximo: Perfil vive en el avatar del TopBar para que cada zona
 // táctil quede cómoda en pantallas chicas. Progreso y Aprender (ex "Crecer")
@@ -38,6 +39,10 @@ export function BottomNav() {
               onClick={(e: MouseEvent<HTMLAnchorElement>) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
                 e.preventDefault()
+                if (pathname === to) {
+                  scrollToStart()
+                  return
+                }
                 withViewTransition(() => navigate(to))
               }}
             >

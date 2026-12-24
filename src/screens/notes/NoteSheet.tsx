@@ -28,7 +28,7 @@ import { draftMatches, loadNoteDraft } from '@/lib/noteDraft'
 import { seedWizardDraft } from '@/lib/wizardDraft'
 import { todayISO } from '@/lib/date'
 import { Sheet } from '@/components/Sheet'
-import { IconChevronLeft } from '@/components/icons'
+import { IconChevronLeft, IconChevronRight } from '@/components/icons'
 import { NoteConvertPicker, NoteMovePicker } from '@/screens/notes/NotePickers'
 import { NoteActions } from '@/screens/notes/NoteActions'
 import { NoteChecklist } from '@/screens/notes/NoteChecklist'
@@ -278,7 +278,10 @@ export function NoteSheet({
     removeWithUndo(removed, removed.length === 1 ? 'Se borró 1 marcado' : `Se borraron ${removed.length} marcados`)
   }
 
-  const placeText = saved ? notePlaceLabel(saved, goals) : null
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const place = saved
+    ? notePlaceLabel(saved, goals)
+    : (goals.find((g) => g.id === newGoalId)?.title ?? 'Bandeja')
   const heading = note ? 'Nota' : 'Nota nueva'
   const isNew = note === null
 
@@ -287,9 +290,28 @@ export function NoteSheet({
       {(close) => (
         <>
           <div className="row row--between note-sheet__head">
-            <h2 style={{ fontSize: 'var(--fs-lg)' }}>{heading}</h2>
-            <span className={`note-status note-status--${status}`}>{STATUS_TEXT[status]}</span>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={close}>
+            <h2 className="sr-only">{heading}</h2>
+            {panel !== 'edit' ? (
+              <button type="button" className="back-link" onClick={() => setPanel('edit')}>
+                <IconChevronLeft size={18} />
+                Volver a la nota
+              </button>
+            ) : archived ? (
+              <span className="note-place">Archivada</span>
+            ) : (
+              <button
+                type="button"
+                className="note-place note-place--button"
+                aria-label={`Está en ${place}. Mover`}
+                disabled={busy}
+                onClick={() => setPanel('move')}
+              >
+                <span className="note-place__name">{place}</span>
+                <IconChevronRight size={14} />
+              </button>
+            )}
+            <output className={`note-status note-status--${status}`}>{STATUS_TEXT[status]}</output>
+            <button type="button" className="btn--link note-sheet__done" onClick={close}>
               Listo
             </button>
           </div>
@@ -303,12 +325,6 @@ export function NoteSheet({
           {panel === 'edit' && (
             <>
               <div className="note-editor">
-                {placeText && (
-                  <span className="small muted">
-                    {archived ? 'Archivada' : `En ${placeText}`}
-                    {saved?.pinned ? ' · Fijada' : ''}
-                  </span>
-                )}
                 <input
                   className="note-title"
                   placeholder="Título"
@@ -316,6 +332,11 @@ export function NoteSheet({
                   enterKeyHint="next"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !bodyRef.current) return
+                    e.preventDefault()
+                    bodyRef.current.focus()
+                  }}
                 />
                 {items ? (
                   <NoteChecklist
@@ -328,6 +349,7 @@ export function NoteSheet({
                   />
                 ) : (
                   <textarea
+                    ref={bodyRef}
                     className="note-body"
                     placeholder="Escribe lo que tengas en mente…"
                     aria-label="Nota"
@@ -362,10 +384,6 @@ export function NoteSheet({
 
           {panel === 'move' && (
             <>
-              <button type="button" className="back-link" onClick={() => setPanel('edit')}>
-                <IconChevronLeft size={18} />
-                Volver a la nota
-              </button>
               <span className="section-title">Mover a…</span>
               <NoteMovePicker
                 goals={activeGoals}
@@ -383,10 +401,6 @@ export function NoteSheet({
 
           {panel === 'convert' && (
             <>
-              <button type="button" className="back-link" onClick={() => setPanel('edit')}>
-                <IconChevronLeft size={18} />
-                Volver a la nota
-              </button>
               <span className="section-title">Convertir en…</span>
               {archivePending ? (
                 <button

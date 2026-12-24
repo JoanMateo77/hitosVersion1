@@ -5,12 +5,13 @@ import { DESKTOP_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 import { addCoachMessages, listCoachMessages, setProposalStatus, type CoachMessage } from '@/services/goalCoach'
 import { Sheet } from '@/components/Sheet'
 import { CoachButton, CoachComposer, CoachOrb, CoachThread } from './CoachChatView'
+import { todayISO } from '@/lib/date'
 
 const NUDGE_CHIPS = ['Tuve un imprevisto', 'Me cuesta acordarme', 'El plan era muy exigente']
 const OPEN_CHIPS = ['¿Qué hago hoy?', 'Ya terminé algo', 'Voy atrasado']
 
 function nudgeSeenKey(goalId: string) {
-  return `logralo.coach-nudge.${goalId}.${new Date().toISOString().slice(0, 10)}`
+  return `logralo.coach-nudge.${goalId}.${todayISO()}`
 }
 function nudgeSeen(goalId: string): boolean {
   try {
@@ -131,7 +132,7 @@ export function GoalCoach({
                   ))}
                 </div>
               )}
-              <CoachComposer onSend={(t) => void chat.send(t)} disabled={chat.pending} placeholder="Cuéntale cómo vas…" />
+              <CoachComposer onSend={chat.send} disabled={chat.pending} placeholder="Cuéntale cómo vas…" />
               <span className="tiny faint">El coach propone; ningún cambio se aplica sin tu sí.</span>
             </>
           )}

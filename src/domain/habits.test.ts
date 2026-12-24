@@ -22,11 +22,10 @@ import {
   habitMonthStats,
   habitsDayStreak,
   habitsDueOn,
-  habitStreak,
   habitStreakOf,
+  topHabitStreak,
   habitTarget,
   habitTogglePlan,
-  habitWeek,
   habitWithDayTimes,
   nextSlot,
   progressLabel,
@@ -36,8 +35,6 @@ import {
   todayHeadline,
   weekRings,
 } from '@/domain/habits'
-import { weekdayMon0 } from '@/domain/commitment'
-import { addDays, startOfWeek, todayISO } from '@/lib/date'
 import type { Habit, HabitCheck } from '@/lib/types'
 
 // Fechas de referencia fijas: la semana del lunes 2026-06-08 al domingo 2026-06-14.
@@ -200,93 +197,6 @@ describe('habitCompleteDates', () => {
   })
 })
 
-describe('habitStreak', () => {
-  it('multi-slot: un día parcial (vía habitCompleteDates) corta la racha', () => {
-    const h = habit({ times: ['08:00', '20:00'] })
-    const checks = [
-      check({ date: '2026-06-10', slot: 0 }),
-      check({ date: '2026-06-10', slot: 1 }),
-      check({ date: '2026-06-09', slot: 0 }), // parcial: el martes 9 no cuenta
-      check({ date: '2026-06-08', slot: 0 }),
-      check({ date: '2026-06-08', slot: 1 }),
-    ]
-    expect(habitStreak(habitCompleteDates(h, checks), [], '2026-06-10')).toBe(1)
-  })
-
-  it('weekdays vacío: cuenta días consecutivos marcados', () => {
-    const checks = new Set(['2026-06-10', '2026-06-09', '2026-06-08'])
-    expect(habitStreak(checks, [], '2026-06-10')).toBe(3)
-  })
-  it('hoy sin marcar no rompe la racha (queda en juego)', () => {
-    const checks = new Set(['2026-06-09', '2026-06-08'])
-    expect(habitStreak(checks, [], '2026-06-10')).toBe(2)
-  })
-  it('un día aplicable sin marcar (que ya pasó) corta la racha', () => {
-    const checks = new Set(['2026-06-10', '2026-06-08']) // falta el martes 9
-    expect(habitStreak(checks, [], '2026-06-10')).toBe(1)
-  })
-  it('salta los días no aplicables sin romper la racha', () => {
-    // Lu, Mi, Vi marcados; hoy sábado 13 no aplica: la racha sigue viva en 3
-    const checks = new Set(['2026-06-08', '2026-06-10', '2026-06-12'])
-    expect(habitStreak(checks, [0, 2, 4], '2026-06-13')).toBe(3)
-  })
-  it('con weekdays específicos, hoy aplicable sin marcar tampoco rompe', () => {
-    // hoy viernes 12 sin marcar; Mi 10 y Lu 8 hechos
-    const checks = new Set(['2026-06-10', '2026-06-08'])
-    expect(habitStreak(checks, [0, 2, 4], '2026-06-12')).toBe(2)
-  })
-  it('sin marcas la racha es 0', () => {
-    expect(habitStreak(new Set(), [], '2026-06-10')).toBe(0)
-  })
-})
-
-describe('habitWeek', () => {
-  // habitWeek usa la fecha real de hoy, así que armamos semanas relativas a ella
-  // para que el test sea determinístico sin importar cuándo corra.
-  const thisMonday = startOfWeek(todayISO())
-
-  it('semana completa marcada: los 7 días en done (lunes primero)', () => {
-    const h = habit({ weekdays: [] })
-    const checks = new Set(Array.from({ length: 7 }, (_, i) => addDays(thisMonday, i)))
-    expect(habitWeek(checks, h, thisMonday)).toEqual(Array(7).fill('done'))
-  })
-
-  it('semana pasada sin marcas: missed en días aplicables y free en el resto', () => {
-    const pastMonday = addDays(thisMonday, -14)
-    const h = habit({ weekdays: [0, 2, 4] }) // Lu, Mi, Vi
-    expect(habitWeek(new Set(), h, pastMonday)).toEqual([
-      'missed', 'free', 'missed', 'free', 'missed', 'free', 'free',
-    ])
-  })
-
-  it('semana pasada con mezcla: marcado gana, lo aplicable sin marcar queda missed', () => {
-    const pastMonday = addDays(thisMonday, -14)
-    const h = habit({ weekdays: [] })
-    const checks = new Set([pastMonday, addDays(pastMonday, 1), addDays(pastMonday, 3)])
-    expect(habitWeek(checks, h, pastMonday)).toEqual([
-      'done', 'done', 'missed', 'done', 'missed', 'missed', 'missed',
-    ])
-  })
-
-  it('semana futura: lo aplicable sin marcar queda due, no missed', () => {
-    const nextMonday = addDays(thisMonday, 7)
-    const h = habit({ weekdays: [] })
-    const checks = new Set([addDays(nextMonday, 2)])
-    expect(habitWeek(checks, h, nextMonday)).toEqual([
-      'due', 'due', 'done', 'due', 'due', 'due', 'due',
-    ])
-  })
-
-  it('hoy aplicable sin marcar es due (todavía se puede cumplir)', () => {
-    const today = todayISO()
-    const todayIdx = weekdayMon0(today)
-    const h = habit({ weekdays: [todayIdx] }) // solo aplica hoy
-    const expected = Array(7).fill('free')
-    expected[todayIdx] = 'due'
-    expect(habitWeek(new Set(), h, thisMonday)).toEqual(expected)
-  })
-})
-
 describe('habitDayRow', () => {
   it('sin horas: una repetición, sin hora, completo con una marca', () => {
     const h = habit({ times: null })
@@ -431,6 +341,23 @@ describe('habitStreakOf', () => {
   })
   it('sin marcas la racha es 0', () => {
     expect(habitStreakOf(habit(), [], sin, '2026-06-10')).toBe(0)
+  })
+})
+
+describe('topHabitStreak', () => {
+  it('respeta los días saltados y la pausa, igual que la pantalla de Hábitos', () => {
+    const skipped = habit({ id: 'a' })
+    const paused = habit({ id: 'b', pausedUntil: '2026-06-20' })
+    const checks = [
+      ...['2026-06-10', '2026-06-08', '2026-06-07'].map((date) => ({ habitId: 'a', date, slot: 0 })),
+      ...['2026-06-05', '2026-06-04', '2026-06-03', '2026-06-02'].map((date) => ({ habitId: 'b', date, slot: 0 })),
+    ]
+    const skips = new Set([skipKey('a', '2026-06-09')])
+    expect(topHabitStreak([skipped], checks, skips, '2026-06-10')).toBe(3)
+    expect(topHabitStreak([skipped, paused], checks, skips, '2026-06-10')).toBe(4)
+  })
+  it('sin hábitos es 0', () => {
+    expect(topHabitStreak([], [], new Set(), '2026-06-10')).toBe(0)
   })
 })
 

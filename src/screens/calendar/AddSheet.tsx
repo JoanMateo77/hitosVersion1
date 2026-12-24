@@ -1,13 +1,14 @@
 import type { Task } from '@/lib/types'
 import { formatWeekday } from '@/lib/date'
 import { WeekSuggestions } from '@/screens/calendar/WeekSuggestions'
-import { IconCalendar, IconClose, IconPlay } from '@/components/icons'
+import { IconCalendar, IconCheck, IconClose, IconPlay } from '@/components/icons'
 import { Sheet } from '@/components/Sheet'
 
-/** Hoja del "+": un evento propio o una sesión espontánea para una meta. */
+/** Hoja del "+": una tarea, un evento propio o una sesión espontánea para una meta. */
 export function AddSheet({
   date,
   canPlanSession,
+  onTask,
   onEvent,
   onSession,
   onClose,
@@ -17,6 +18,8 @@ export function AddSheet({
   date: string
   /** Solo hoy/futuro con metas activas. */
   canPlanSession: boolean
+  /** Ausente en días pasados: una tarea se anota para hacerla. */
+  onTask?: () => void
   onEvent: () => void
   onSession: () => void
   onClose: () => void
@@ -39,6 +42,11 @@ export function AddSheet({
           </p>
           {onPickTask && <WeekSuggestions tasks={weekTasks} onPick={onPickTask} />}
           <div className="stack stack--sm">
+            {onTask && (
+              <button type="button" className="btn btn--ghost btn--block" onClick={onTask}>
+                <IconCheck size={16} /> Tarea
+              </button>
+            )}
             <button type="button" className="btn btn--ghost btn--block" onClick={onEvent}>
               <IconCalendar size={16} /> Evento
             </button>

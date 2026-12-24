@@ -1,4 +1,4 @@
-import { addDays, parseISO } from '@/lib/date'
+import { addDays, formatWeekday, parseISO, startOfWeek } from '@/lib/date'
 import { formatDuration } from '@/domain/timeFormat'
 
 /**
@@ -56,14 +56,14 @@ function durationOf(m: RegExpExecArray): number | null {
   return Math.round(hours * 60) + (m[2] ? Number(m[2]) : 0)
 }
 
-function dueOf(word: string, today: string): { date: string; label: string } {
+function dueOf(word: string, today: string, weekdayFrom: string): { date: string; label: string } {
   const w = word.toLowerCase()
   if (w === 'hoy') return { date: today, label: 'hoy' }
   if (w.startsWith('pasado')) return { date: addDays(today, 2), label: 'pasado mañana' }
   if (w === 'mañana' || w === 'manana') return { date: addDays(today, 1), label: 'mañana' }
   const target = WEEKDAYS[w]
-  const ahead = (target - parseISO(today).getDay() + 7) % 7
-  return { date: addDays(today, ahead), label: w.replace('miercoles', 'miércoles').replace('sabado', 'sábado') }
+  const ahead = (target - parseISO(weekdayFrom).getDay() + 7) % 7
+  return { date: addDays(weekdayFrom, ahead), label: w.replace('miercoles', 'miércoles').replace('sabado', 'sábado') }
 }
 
 function lastMatch(re: RegExp, text: string): RegExpExecArray | null {
@@ -77,8 +77,16 @@ function cut(text: string, m: RegExpExecArray): string {
   return text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)
 }
 
-/** `ignore`: fichas que la persona quitó; su texto vuelve al título. */
-export function parseTaskInput(raw: string, today: string, ignore: ReadonlySet<TaskTokenKind> = new Set()): ParsedTaskInput {
+/**
+ * `ignore`: fichas que la persona quitó; su texto vuelve al título.
+ * `weekdayFrom`: desde qué fecha se busca "viernes" (al anotar para otra semana, el de esa semana).
+ */
+export function parseTaskInput(
+  raw: string,
+  today: string,
+  ignore: ReadonlySet<TaskTokenKind> = new Set(),
+  weekdayFrom = today,
+): ParsedTaskInput {
   let text = raw
   const tokens: TaskToken[] = []
   let durationMin: number | null = null
@@ -94,7 +102,7 @@ export function parseTaskInput(raw: string, today: string, ignore: ReadonlySet<T
 
   const um = ignore.has('due') ? null : lastMatch(DUE_RE, text)
   if (um) {
-    const due = dueOf(um[1], today)
+    const due = dueOf(um[1], today, weekdayFrom)
     dueDate = due.date
     tokens.push({ kind: 'due', label: due.label })
     text = cut(text, um)
@@ -106,11 +114,40 @@ export function parseTaskInput(raw: string, today: string, ignore: ReadonlySet<T
   return { title, durationMin, dueDate, tokens }
 }
 
-export type CaptureScope = 'today' | 'week'
+export type CaptureScope = 'day' | 'week'
+
+export interface CaptureTarget {
+  /** Texto de cada opción: "Hoy" o "Vie 25"; "Esta semana" o "Esa semana". */
+  label: Record<CaptureScope, string>
+  /** Lo mismo dentro de una frase: "para hoy", "para esta semana". */
+  phrase: Record<CaptureScope, string>
+  weekStart: string
+  weekdayFrom: string
+}
+
+const DAY_SHORT = new Intl.DateTimeFormat('es', { weekday: 'short' })
+
+/** A qué día y a qué semana iría una tarea anotada desde `day`. */
+export function captureTarget(day: string, today: string): CaptureTarget {
+  const weekStart = startOfWeek(day)
+  const thisWeek = weekStart === startOfWeek(today)
+  const short = DAY_SHORT.format(parseISO(day)).replace('.', '')
+  return {
+    label: {
+      day: day === today ? 'Hoy' : `${short.charAt(0).toUpperCase()}${short.slice(1)} ${parseISO(day).getDate()}`,
+      week: thisWeek ? 'Esta semana' : 'Esa semana',
+    },
+    phrase: {
+      day: day === today ? 'para hoy' : `para el ${formatWeekday(day).toLowerCase()}`,
+      week: thisWeek ? 'para esta semana' : 'para esa semana',
+    },
+    weekStart,
+    weekdayFrom: weekStart > today ? weekStart : today,
+  }
+}
 
 /** "Se anota para esta semana, 30 min, con plazo el jueves." */
-export function taskReadback(parsed: ParsedTaskInput, scope: CaptureScope): string {
-  const when = scope === 'today' ? 'para hoy' : 'para esta semana'
+export function taskReadback(parsed: ParsedTaskInput, when: string): string {
   const duration = parsed.tokens.find((t) => t.kind === 'duration')
   const due = parsed.tokens.find((t) => t.kind === 'due')
   const parts = [when, duration?.label, due && `con plazo ${due.label === 'hoy' || due.label.includes('mañana') ? due.label : `el ${due.label}`}`]

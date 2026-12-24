@@ -28,6 +28,9 @@ function mkGoal(id: string, status: Goal['status'], createdAt: string): Goal {
     status,
     createdAt,
     completedAt: null,
+    color: null,
+    coverPath: null,
+    coverOnCard: false,
   }
 }
 

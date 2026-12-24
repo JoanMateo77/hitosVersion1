@@ -186,7 +186,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Flechas ‹ ›: área táctil de 28px sin engordar la fila. */
+/* Flechas ‹ ›: 28px visibles; la zona táctil la amplía components.css. */
 .hdet-month__arrow {
   flex: none;
   display: inline-flex;
@@ -371,7 +371,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text);
 }
 

@@ -20,6 +20,7 @@ function ev(partial: Partial<CalendarEvent>): CalendarEvent {
     startTime: null,
     endTime: null,
     allDay: true,
+    doneAt: null,
     createdAt: '',
     ...partial,
   }

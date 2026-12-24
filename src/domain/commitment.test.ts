@@ -16,7 +16,6 @@ import {
   uniformMoments,
   validateCommitment,
   weekdayMon0,
-  weekdaysForCadence,
   weeklyTotal,
   type CommitmentBlockDraft,
 } from '@/domain/commitment'
@@ -132,15 +131,6 @@ describe('buildMilestonesFromTemplate', () => {
   })
 })
 
-describe('weekdaysForCadence', () => {
-  it('mapea cada cadencia legacy a días lunes=0', () => {
-    expect(weekdaysForCadence('daily')).toEqual([0, 1, 2, 3, 4, 5, 6])
-    expect(weekdaysForCadence('weekdays')).toEqual([0, 1, 2, 3, 4])
-    expect(weekdaysForCadence('thrice_week')).toEqual([0, 2, 4])
-    expect(weekdaysForCadence('weekly')).toEqual([0])
-  })
-})
-
 describe('WEEKDAY_SHORT', () => {
   it('arranca en lunes', () => {
     expect(WEEKDAY_SHORT[0]).toBe('Lu')
@@ -170,7 +160,7 @@ describe('horario por rangos (helpers de UI)', () => {
     expect(blockEndTime(time(0, 240, '08:00'))).toBe('12:00')
     expect(blockEndTime(time(0, 240))).toBeNull()
     expect(
-      blockEndTime({ weekday: 0, targetKind: 'count', targetValue: 10, unit: 'km', startTime: '08:00' }),
+      blockEndTime({ targetKind: 'count', targetValue: 10, startTime: '08:00' }),
     ).toBeNull()
   })
 
@@ -185,10 +175,10 @@ describe('horario por rangos (helpers de UI)', () => {
     expect(blockTimeLabel(time(0, 240, '08:00'))).toBe('8:00 am–12:00 pm · 4 h')
     expect(blockTimeLabel(time(0, 25))).toBe('25 min')
     expect(
-      blockTimeLabel({ weekday: 0, targetKind: 'count', targetValue: 10, unit: 'páginas', startTime: '19:00' }),
+      blockTimeLabel({ targetKind: 'count', targetValue: 10, unit: 'páginas', startTime: '19:00' }),
     ).toBe('7:00 pm · 10 páginas')
     expect(
-      blockTimeLabel({ weekday: 0, targetKind: 'count', targetValue: 10, unit: null, startTime: null }),
+      blockTimeLabel({ targetKind: 'count', targetValue: 10, unit: null, startTime: null }),
     ).toBe('10')
   })
 
@@ -196,7 +186,6 @@ describe('horario por rangos (helpers de UI)', () => {
     expect(preferredStartTime('morning')).toBe('08:00')
     expect(preferredStartTime('midday')).toBe('13:00')
     expect(preferredStartTime('evening')).toBe('19:00')
-    expect(preferredStartTime('depends')).toBeNull()
     expect(preferredStartTime(null)).toBeNull()
   })
 

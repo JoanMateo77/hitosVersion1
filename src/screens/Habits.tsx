@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useSession } from '@/app/session'
+import { useToast } from '@/app/toast'
 import type { Goal, Habit, HabitCheck, HabitSkip, NicheId } from '@/lib/types'
 import { listGoals } from '@/services/goals'
 import {
@@ -46,8 +47,10 @@ import { friendlyError } from '@/lib/errors'
 import { tapHaptic } from '@/lib/haptics'
 import { sessionCache } from '@/lib/sessionCache'
 import { useCacheMirror } from '@/hooks/useCacheMirror'
+import { useOnAppReturn } from '@/hooks/useOnAppReturn'
 import { useFirstTimeHint } from '@/hooks/useFirstTimeHint'
 import { HabitIcon } from '@/components/HabitIcon'
+import { LoadError } from '@/components/LoadError'
 import { SkeletonList } from '@/components/Skeleton'
 import {
   IconArchive,
@@ -63,7 +66,7 @@ import {
   HabitSuggestionRow,
   HabitTodayRow,
 } from '@/screens/habits/HabitListRow'
-import { SwipeRow } from '@/screens/habits/SwipeRow'
+import { SwipeRow } from '@/components/SwipeRow'
 import { HabitSheet } from '@/screens/habits/HabitSheet'
 import { draftFromSuggestion, emptyDraft, type HabitDraft } from '@/screens/habits/habitDraft'
 import '@/styles/habits.css'
@@ -362,7 +365,10 @@ export function Habits() {
   const [skips, setSkips] = useState<HabitSkip[]>(cached?.skips ?? [])
   const [goals, setGoals] = useState<Goal[]>(cached?.goals ?? [])
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [reloads, setReloads] = useState(0)
+  const reload = () => setReloads((n) => n + 1)
+  useOnAppReturn(reload)
+  const { toast } = useToast()
 
   useEffect(() => {
     let active = true
@@ -376,6 +382,7 @@ export function Habits() {
     ])
       .then(([loadedHabits, loadedChecks, loadedSkips, loadedGoals]) => {
         if (!active) return
+        setLoadError(null)
         setHabits(loadedHabits)
         setChecks(loadedChecks)
         setSkips(loadedSkips)
@@ -387,7 +394,7 @@ export function Habits() {
     return () => {
       active = false
     }
-  }, [userId])
+  }, [userId, reloads])
 
   useCacheMirror(cacheKey, habits !== null, {
     habits: habits ?? [],
@@ -539,7 +546,6 @@ export function Habits() {
       slot: plan.slot,
       at: new Date().toISOString(),
     }
-    setActionError(null)
     patchCheck(check, plan.add)
     if (plan.add) {
       tapHaptic()
@@ -551,12 +557,11 @@ export function Habits() {
       await setHabitCheck(userId, habit.id, today, plan.add, plan.slot)
     } catch (err) {
       patchCheck(check, !plan.add)
-      setActionError(friendlyError(err, 'No se pudo marcar el hábito.'))
+      toast(friendlyError(err, 'No se pudo marcar el hábito.'), 'warning')
     }
   }
 
   async function changeSkip(habit: Habit, skipped: boolean) {
-    setActionError(null)
     setSkips((prev) =>
       skipped
         ? [...prev, { habitId: habit.id, date: today }]
@@ -570,29 +575,35 @@ export function Habits() {
           ? prev.filter((s) => !(s.habitId === habit.id && s.date === today))
           : [...prev, { habitId: habit.id, date: today }],
       )
-      setActionError(
+      toast(
         actionMessage(
           err,
           skipped ? 'No se pudo saltar el hábito por hoy.' : 'No se pudo deshacer el salto.',
         ),
+        'warning',
       )
     }
   }
 
   async function changeArchived(habit: Habit, archive: boolean) {
-    setActionError(null)
     const archivedAt = archive ? new Date().toISOString() : null
     setHabits((prev) => prev?.map((h) => (h.id === habit.id ? { ...h, archivedAt } : h)) ?? prev)
     try {
       const updated = await setHabitArchived(habit.id, archive)
       setHabits((prev) => prev?.map((h) => (h.id === habit.id ? updated : h)) ?? prev)
+      if (archive) {
+        toast('Hábito archivado.', 'default', {
+          action: { label: 'Deshacer', onAction: () => void changeArchived(updated, false) },
+        })
+      }
     } catch (err) {
       setHabits((prev) => prev?.map((h) => (h.id === habit.id ? habit : h)) ?? prev)
-      setActionError(
+      toast(
         friendlyError(
           err,
           archive ? 'No se pudo archivar el hábito.' : 'No se pudo reactivar el hábito.',
         ),
+        'warning',
       )
     }
   }
@@ -659,12 +670,7 @@ export function Habits() {
         </button>
       </header>
 
-      {loadError && <div className="alert alert--warn">{loadError}</div>}
-      {actionError && (
-        <output className="alert alert--warn" aria-live="polite">
-          {actionError}
-        </output>
-      )}
+      {loadError && <LoadError message={loadError} onRetry={reload} />}
 
       {habits !== null && !firstRun && <HabitsTabControl tab={tab} onSelect={selectTab} />}
 

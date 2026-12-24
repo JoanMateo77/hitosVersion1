@@ -76,10 +76,14 @@ export function addMonths(dateISO: string, n: number): string {
   return todayISO(d)
 }
 
+/** Índice del día con lunes=0 (getDay usa domingo=0). */
+export function weekdayMon0(dateISO: string): number {
+  return (parseISO(dateISO).getDay() + 6) % 7
+}
+
 /** Lunes de la semana que contiene la fecha (la semana arranca el lunes). */
 export function startOfWeek(dateISO: string): string {
-  const dow = (parseISO(dateISO).getDay() + 6) % 7 // 0 = lunes … 6 = domingo
-  return addDays(dateISO, -dow)
+  return addDays(dateISO, -weekdayMon0(dateISO))
 }
 
 /** Domingo de la semana que contiene la fecha. */

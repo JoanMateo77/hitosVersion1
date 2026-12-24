@@ -1,5 +1,6 @@
 import type { Goal, GoalTemplate, Milestone, ScheduleBlock, Session } from '@/lib/types'
-import { addDays, parseISO } from '@/lib/date'
+import { addDays, parseISO, weekdayMon0 } from '@/lib/date'
+import { bestStreak, currentStreak, type MarkOf } from '@/domain/streak'
 
 /**
  * El día vivo (Fase 2): lógica pura de sesiones.
@@ -101,9 +102,11 @@ export function weekConsistency(
   return { done, committed: Math.max(0, blocks.length - skipped) }
 }
 
-/** Día de la semana lunes=0 (espejo local de commitment.weekdayMon0 sin ciclo). */
-function weekdayMon0Local(dateISO: string): number {
-  return (parseISO(dateISO).getDay() + 6) % 7
+function committedMark(doneDates: Set<string>, committedWeekdays: Set<number>, neutralDates: Set<string>): MarkOf {
+  return (date) => {
+    if (!committedWeekdays.has(weekdayMon0(date)) || neutralDates.has(date)) return 'neutral'
+    return doneDates.has(date) ? 'done' : 'missed'
+  }
 }
 
 /**
@@ -119,17 +122,7 @@ export function currentStreakCommitted(
   neutralDates: Set<string> = new Set(),
 ): number {
   if (committedWeekdays.size === 0) return 0
-  let cursor = todayISO
-  if (!doneDates.has(cursor)) cursor = addDays(cursor, -1)
-  let streak = 0
-  for (let i = 0; i < 365; i++) {
-    if (committedWeekdays.has(weekdayMon0Local(cursor)) && !neutralDates.has(cursor)) {
-      if (doneDates.has(cursor)) streak++
-      else break
-    }
-    cursor = addDays(cursor, -1)
-  }
-  return streak
+  return currentStreak(todayISO, committedMark(doneDates, committedWeekdays, neutralDates))
 }
 
 /** Bloques de las metas ACTIVAS: las pausadas no comprometen ningún día. */
@@ -235,7 +228,7 @@ export function dayState(
 
 /**
  * La mejor racha histórica sobre días comprometidos dentro de una ventana.
- * Recorre de fromISO a toISO contando rachas como currentStreakCommitted
+ * Misma regla que currentStreakCommitted
  * (las fechas neutras, días saltados, ni suman ni cortan).
  */
 export function bestStreakCommitted(
@@ -246,26 +239,12 @@ export function bestStreakCommitted(
   neutralDates: Set<string> = new Set(),
 ): number {
   if (committedWeekdays.size === 0) return 0
-  let best = 0
-  let run = 0
-  let cursor = fromISO
-  while (cursor <= toISO) {
-    if (committedWeekdays.has(weekdayMon0Local(cursor)) && !neutralDates.has(cursor)) {
-      if (doneDates.has(cursor)) {
-        run++
-        if (run > best) best = run
-      } else {
-        run = 0
-      }
-    }
-    cursor = addDays(cursor, 1)
-  }
-  return best
+  return bestStreak(fromISO, toISO, committedMark(doneDates, committedWeekdays, neutralDates))
 }
 
 /** Bloques del compromiso que tocan en una fecha (proyección a futuro). */
 export function dueBlocksForDate<B extends Pick<ScheduleBlock, 'weekday'>>(blocks: B[], dateISO: string): B[] {
-  return blocks.filter((b) => b.weekday === weekdayMon0Local(dateISO))
+  return blocks.filter((b) => b.weekday === weekdayMon0(dateISO))
 }
 
 /** mm:ss para relojes en pantalla (compartido por Hoy y la sesión en vivo). */

@@ -5,6 +5,7 @@
  * vite.config.ts, donde el alias no existe todavía.
  */
 import { areaGuide } from './planningMethod.js'
+import { cleanText, isRecord } from './aiJson.js'
 import { asData } from './promptData.js'
 
 export interface GoalPlanStage {
@@ -120,11 +121,6 @@ export const QUESTIONS_RESPONSE_SCHEMA = {
   },
   required: ['questions'],
 } as const
-
-/** Recorta y normaliza un texto antes de meterlo en el prompt o devolverlo. */
-function clean(text: string | null | undefined, max = MAX_TEXT): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
-}
 
 function currentStages(input: GoalPlanInput): string[] {
   return (input.currentStages ?? [])
@@ -248,13 +244,9 @@ export function buildRepairPrompt(basePrompt: string, issues: string[]): string 
   ].join('\n')
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-}
-
 function text(value: unknown, max = MAX_TEXT): string | null {
   if (typeof value !== 'string') return null
-  const t = clean(value, max)
+  const t = cleanText(value, max)
   return t.length > 0 ? t : null
 }
 

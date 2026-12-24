@@ -1,6 +1,7 @@
 import type { Habit, HabitCheck, HabitColor, HabitSkip, NicheId } from '@/lib/types'
 import { HABIT_COLORS } from '@/domain/habits'
 import { supabase } from '@/lib/supabase'
+import { isMissingColumn, isMissingTable } from '@/services/postgrestErrors'
 
 interface HabitRow {
   id: string
@@ -66,11 +67,6 @@ function mapHabitCheck(row: HabitCheckRow): HabitCheck {
   }
   if (row.created_at) check.at = row.created_at
   return check
-}
-
-/** ¿El error de PostgREST es "esa columna no existe"? (migración sin aplicar) */
-function isMissingColumn(error: { code?: string } | null): boolean {
-  return error?.code === '42703' || error?.code === 'PGRST204'
 }
 
 /** Hábitos del usuario: activos primero (archived_at null), luego por antigüedad. */
@@ -263,11 +259,6 @@ export interface HabitDayOverride {
   habitId: string
   date: string
   times: string[]
-}
-
-/** ¿El error de PostgREST es "esa tabla no existe"? (migración 0015 sin aplicar) */
-function isMissingTable(error: { code?: string } | null): boolean {
-  return error?.code === '42P01' || error?.code === 'PGRST205'
 }
 
 /** Excepciones de horario dentro de [fromISO, toISO]; sin migración, ninguna. */

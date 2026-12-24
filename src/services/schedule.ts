@@ -3,6 +3,7 @@ import type { CommitmentBlockDraft } from '@/domain/commitment'
 import { diffSchedule, sessionsToSync } from '@/domain/scheduleEdit'
 import { listGoalSessionsFrom, syncScheduledSessions } from '@/services/sessions'
 import { supabase } from '@/lib/supabase'
+import { shortTime } from '@/domain/timeFormat'
 
 interface ScheduleRow {
   id: string
@@ -26,7 +27,7 @@ function mapBlock(row: ScheduleRow): ScheduleBlock {
     targetValue: row.target_value,
     unit: row.unit,
     // Postgres devuelve "HH:MM:SS"; en la app usamos "HH:MM".
-    startTime: row.start_time ? row.start_time.slice(0, 5) : null,
+    startTime: shortTime(row.start_time),
     createdAt: row.created_at,
   }
 }

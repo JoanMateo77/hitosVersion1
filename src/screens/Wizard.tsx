@@ -1,3 +1,4 @@
+import { useScrollTopOnChange } from '@/hooks/useScrollTopOnChange'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
@@ -166,6 +167,7 @@ export function Wizard() {
 
   const [draft] = useState(loadDraft)
   const [step, setStep] = useState(draft.step ?? 0)
+  useScrollTopOnChange(step)
   const [title, setTitle] = useState(draft.title ?? '')
   const [templateKey, setTemplateKey] = useState(draft.templateKey ?? '')
   const [why, setWhy] = useState(draft.why ?? '')
@@ -706,7 +708,7 @@ export function Wizard() {
                   ))}
                 </div>
               )}
-              <CoachComposer onSend={(t) => void chat.send(t)} disabled={chat.pending} autoFocus />
+              <CoachComposer onSend={chat.send} disabled={chat.pending} autoFocus />
             </>
           )}
         </Sheet>

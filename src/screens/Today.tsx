@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { IconSparkle } from '@/components/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
-import type { CalendarEvent, Goal, Habit, HabitCheck, HabitSkip, ScheduleBlock, Session, Task } from '@/lib/types'
+import type { CalendarEvent, Goal, Habit, HabitCheck, HabitSkip, ScheduleBlock, Session, Task, TaskStatus } from '@/lib/types'
 import { listGoals, markGoalReviewed, setGoalStatus } from '@/services/goals'
 import {
   createTask,
   deleteTask,
   listTasksForWeek,
   moveTaskToDate,
+  restoreTask,
   moveTasksToWeek,
   setTaskStatus,
   updateTask,
@@ -80,7 +81,7 @@ import { NextStep, QuickNote, type StageProgress } from '@/screens/today/TodayHe
 import { TodayVoice } from '@/screens/today/TodayVoice'
 import { LaterSection, type LaterLookup } from '@/screens/today/TodayLater'
 import { TodayWeek } from '@/screens/today/TodayWeek'
-import { TaskCapture, type CaptureScope, type CapturedTask } from '@/screens/today/TaskCapture'
+import { TaskCapture, type CaptureScope, type CapturedTask } from '@/screens/tasks/TaskCapture'
 import { TaskSheet } from '@/screens/tasks/TaskSheet'
 import { goalsInView } from '@/domain/goals'
 import { frameForStreak } from '@/domain/frames'
@@ -99,6 +100,7 @@ import { syncTimezone } from '@/lib/push'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { sessionCache } from '@/lib/sessionCache'
 import { useCacheMirror } from '@/hooks/useCacheMirror'
+import { useOnAppReturn } from '@/hooks/useOnAppReturn'
 import '@/styles/today.css'
 import '@/styles/habits.css'
 
@@ -185,7 +187,6 @@ export function Today() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [loading, setLoading] = useState(cached === undefined)
   const [error, setError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [capture, setCapture] = useState<CaptureScope | null>(null)
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
   const [pickingSpontaneous, setPickingSpontaneous] = useState(false)
@@ -269,7 +270,11 @@ export function Today() {
           setPrevWeekTasks(loadedPrevWeek.tasks)
         }
       } catch (err) {
-        if (active) setError(friendlyError(err, 'No se pudo cargar tu día.'))
+        // Sin esto, el reintento de hoy ya no generaría las sesiones del día.
+        genGuard.current = null
+        if (!active) return
+        if (sessionCache.get(cacheKey) === undefined) setError(friendlyError(err, 'No se pudo cargar tu día.'))
+        else toast('No pudimos actualizar tu día. Ves lo último guardado.', 'warning')
       } finally {
         if (active) setLoading(false)
       }
@@ -279,16 +284,10 @@ export function Today() {
     return () => {
       active = false
     }
-  }, [userId, today, monday, refreshKey, cacheKey])
+  }, [userId, today, monday, refreshKey, cacheKey, toast])
 
   // Al volver a la app (cambiar de pestaña, reabrir la PWA) refrescamos el día.
-  useEffect(() => {
-    function onVisible() {
-      if (document.visibilityState === 'visible') setRefreshKey((k) => k + 1)
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [])
+  useOnAppReturn(() => setRefreshKey((k) => k + 1))
 
   // Mantiene el cache al día con lo que se muestra (incluidos los cambios optimistas),
   // para que al volver a Hoy se pinte al instante.
@@ -496,12 +495,11 @@ export function Today() {
   }
 
   async function withErrorHandling(fn: () => Promise<void>, rollback?: () => void) {
-    setActionError(null)
     try {
       await fn()
     } catch (err) {
       rollback?.()
-      setActionError(friendlyError(err, 'No se pudo guardar el cambio.'))
+      toast(friendlyError(err, 'No se pudo guardar el cambio.'), 'warning')
     }
   }
 
@@ -560,7 +558,7 @@ export function Today() {
       const current = todaySessions.find((x) => x.session.id === prompt.sessionId)?.session.accomplishment ?? null
       await setSessionAccomplishment(prompt.sessionId, appendAccomplishment(current, text))
       toast('Avance anotado.', 'success')
-    })
+    }, () => setNotePrompt((open) => open ?? prompt))
   }
 
   function resumeClosed(s: Session) {
@@ -636,19 +634,11 @@ export function Today() {
     )
   }
 
-  function saveCaptured(c: CapturedTask) {
+  async function saveCaptured(c: CapturedTask) {
+    const created = await createTask(userId, c)
+    setTasks((prev) => [...prev, created])
     setCapture(null)
-    void withErrorHandling(async () => {
-      const created = await createTask(userId, {
-        title: c.title,
-        planDate: c.scope === 'today' ? today : null,
-        weekStart: monday,
-        durationMin: c.durationMin,
-        dueDate: c.dueDate,
-      })
-      setTasks((prev) => [...prev, created])
-      if (c.scope === 'week') toast('Anotada para esta semana.', 'success')
-    })
+    if (!c.planDate) toast('Anotada para esta semana.', 'success')
   }
 
   /** Cambio de una tarea con su reverso si el servidor no lo acepta. */
@@ -691,10 +681,36 @@ export function Today() {
     void withErrorHandling(
       async () => {
         await deleteTask(task.id)
-        toast('Tarea eliminada.')
+        toast('Tarea eliminada.', 'default', { action: { label: 'Deshacer', onAction: () => bringBack(task) } })
       },
       () => setTasks((prev) => [...prev, task]),
     )
+  }
+
+  function bringBack(task: Task) {
+    setTasks((prev) => [...prev, task])
+    void withErrorHandling(
+      async () => patchTask(task.id, await restoreTask(task)),
+      () => setTasks((prev) => prev.filter((t) => t.id !== task.id)),
+    )
+  }
+
+  /** Descarta tareas viejas y ofrece deshacer; `show` las quita o devuelve de su lista. */
+  function dismissTasks(dropped: Task[], show: (visible: boolean) => void) {
+    const save = (status: TaskStatus, visible: boolean) => {
+      show(visible)
+      return withErrorHandling(
+        async () => {
+          await Promise.all(dropped.map((t) => setTaskStatus(t.id, status)))
+          if (visible) return
+          toast(dropped.length === 1 ? 'Tarea descartada.' : 'Tareas descartadas.', 'default', {
+            action: { label: 'Deshacer', onAction: () => void save('pending', true) },
+          })
+        },
+        () => show(!visible),
+      )
+    }
+    void save('postponed', false)
   }
 
   function bringEarlier() {
@@ -712,12 +728,9 @@ export function Today() {
 
   function dismissEarlier() {
     const pending = earlierPending
-    setTasks((prev) => prev.map((t) => (pending.includes(t) ? { ...t, status: 'postponed' } : t)))
-    void withErrorHandling(
-      async () => {
-        await Promise.all(pending.map((t) => setTaskStatus(t.id, 'postponed')))
-      },
-      () => setTasks((prev) => prev.map((t) => pending.find((p) => p.id === t.id) ?? t)),
+    const ids = new Set(pending.map((t) => t.id))
+    dismissTasks(pending, (visible) =>
+      setTasks((prev) => prev.map((t) => (ids.has(t.id) ? { ...t, status: visible ? 'pending' : 'postponed' } : t))),
     )
   }
 
@@ -741,12 +754,8 @@ export function Today() {
   function dismissLeftovers() {
     const dropping = leftovers
     const ids = new Set(dropping.map((t) => t.id))
-    setPrevWeekTasks((prev) => prev.filter((t) => !ids.has(t.id)))
-    void withErrorHandling(
-      async () => {
-        await Promise.all(dropping.map((t) => setTaskStatus(t.id, 'postponed')))
-      },
-      () => setPrevWeekTasks((prev) => [...prev, ...dropping]),
+    dismissTasks(dropping, (visible) =>
+      setPrevWeekTasks((prev) => (visible ? [...prev, ...dropping] : prev.filter((t) => !ids.has(t.id)))),
     )
   }
 
@@ -911,7 +920,7 @@ export function Today() {
         earlier={earlierPending}
         onBringEarlier={bringEarlier}
         onDismissEarlier={dismissEarlier}
-        onAdd={() => setCapture('today')}
+        onAdd={() => setCapture('day')}
         capacity={capacity}
       />
 
@@ -953,12 +962,6 @@ export function Today() {
           onDelete={() => removeTask(openTask)}
           onClose={() => setOpenTaskId(null)}
         />
-      )}
-
-      {actionError && (
-        <div className="alert alert--error" role="alert">
-          {actionError}
-        </div>
       )}
     </div>
   )

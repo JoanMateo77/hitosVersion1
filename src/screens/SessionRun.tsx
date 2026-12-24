@@ -10,6 +10,7 @@ import {
   getSession,
   pauseSession,
   resumeSession,
+  saveSessionCount,
   setSessionAccomplishment,
   startSession,
 } from '@/services/sessions'
@@ -25,6 +26,8 @@ import { getTemplate } from '@/domain/templates'
 import { formatTime12, todayISO } from '@/lib/date'
 import { goalAccent, goalTone } from '@/lib/goalAccent'
 import { LoadingScreen } from '@/components/LoadingScreen'
+import { useSavedCount } from '@/hooks/useSavedCount'
+import { useWakeLock } from '@/hooks/useWakeLock'
 import { SessionRing } from '@/components/SessionRing'
 import { Disclosure } from '@/components/Disclosure'
 import { Hint } from '@/components/Hint'
@@ -66,6 +69,8 @@ interface ResolutionOptionsProps {
   onFinish: (status: Outcome, actualValue: number) => void
   /** Solo con la sesión abierta o al cerrarla antes de tiempo: bajo "¡Lo lograste!" no se consuela. */
   showMissedHint?: boolean
+  /** Vuelve al reloj: "Terminé" se pudo tocar sin querer. */
+  onBack?: () => void
 }
 
 /** Panel de cierre honesto, compartido por vencida / sin confirmar / anticipado. */
@@ -81,6 +86,7 @@ function ResolutionOptions({
   onPartialChange,
   onFinish,
   showMissedHint = false,
+  onBack,
 }: Readonly<ResolutionOptionsProps>) {
   const step = isTime ? 5 : 1
   return (
@@ -127,6 +133,11 @@ function ResolutionOptions({
       </button>
       {showMissedHint && (
         <Hint id="session-no-pude-2026-09">Decir “no pude” no rompe nada: mañana se empieza de nuevo.</Hint>
+      )}
+      {onBack && (
+        <button type="button" className="btn--link session-back" disabled={saving} onClick={onBack}>
+          Seguir con la sesión
+        </button>
       )}
     </div>
   )
@@ -400,7 +411,6 @@ function TimeRunner({
   keepGoing,
   paused,
   why,
-  syncNotice,
   awayNotice,
   earlyFinish,
   saving,
@@ -416,7 +426,6 @@ function TimeRunner({
   keepGoing: boolean
   paused: boolean
   why: string | null
-  syncNotice: string | null
   /** Solo si el reloj está avanzando (si no, null). */
   awayNotice: string | null
   earlyFinish: boolean
@@ -440,11 +449,6 @@ function TimeRunner({
       {/* La cita del porqué solo en pausa: corriendo, la pantalla respira. */}
       {why && paused && (
         <p className="small muted center" style={{ maxWidth: 360 }}>“{why}”</p>
-      )}
-      {syncNotice && (
-        <div className="alert alert--warn" role="alert" style={{ width: '100%', maxWidth: 360 }}>
-          {syncNotice}
-        </div>
       )}
       {awayNotice && (
         <output className="small muted center" style={{ display: 'block', maxWidth: 360 }}>
@@ -571,8 +575,9 @@ export function SessionRun() {
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
   const [now, setNow] = useState(() => new Date())
-  /** Contador local para sesiones de cantidad (se persiste al cerrar). */
-  const [count, setCount] = useState(0)
+  const { count, setCount, change: changeCount, cancel: cancelCountSave } = useSavedCount(async (value) => {
+    if (sessionId) await saveSessionCount(sessionId, value)
+  })
   /** Sub-panel "hice una parte": null = oculto. */
   const [partialValue, setPartialValue] = useState<number | null>(null)
   /** Hoja de cierre anticipado ("Terminé" antes del objetivo). */
@@ -623,12 +628,13 @@ export function SessionRun() {
     return () => {
       active = false
     }
-  }, [sessionId])
+  }, [sessionId, setCount])
 
   // Tick del reloj: solo cuando hay un cronómetro visible avanzando. Recalcula
   // desde timestamps (cerrar la app no lo rompe). Se detiene al cumplir el
   // objetivo o al abrir un panel de cierre (ahí no hay reloj que mover).
   const ticking = isTicking(session, now, keepGoing, earlyFinish)
+  useWakeLock(ticking)
   useEffect(() => {
     if (!ticking) return
     const id = setInterval(() => setNow(new Date()), 1000)
@@ -680,12 +686,13 @@ export function SessionRun() {
 
   async function doStart() {
     setSaving(true)
+    setSyncNotice(null)
     try {
       const updated = await startSession(session!.userId, session!.id)
       setSession(updated)
       setNow(new Date())
     } catch {
-      setError('No se pudo comenzar la sesión. Inténtalo de nuevo.')
+      setSyncNotice('No se pudo comenzar la sesión. Inténtalo de nuevo.')
     } finally {
       setSaving(false)
     }
@@ -727,6 +734,8 @@ export function SessionRun() {
   async function finish(status: Outcome, actualValue: number) {
     if (!session) return
     setSaving(true)
+    setSyncNotice(null)
+    cancelCountSave()
     try {
       await finishSession(session.id, { status, actualValue })
       // Hubo trabajo real: pantalla de cierre para registrar el avance (y la
@@ -738,7 +747,7 @@ export function SessionRun() {
         navigate('/', { replace: true })
       }
     } catch {
-      setError('No se pudo guardar el cierre. Inténtalo de nuevo.')
+      setSyncNotice('No se pudo guardar el cierre. Inténtalo de nuevo.')
       setSaving(false)
     }
   }
@@ -790,26 +799,27 @@ export function SessionRun() {
     }
   }
 
-  /** Guarda la nota de avance (si la hay) — nunca bloquea la salida. */
+  /** Guarda la nota de avance (si la hay). */
   async function saveNote() {
     const text = note.trim()
     // Se suma a lo que ya hubiera (p. ej. un avance registrado desde el coach).
     if (text && session) {
-      await setSessionAccomplishment(session.id, appendAccomplishment(session.accomplishment, text)).catch(() => {})
+      await setSessionAccomplishment(session.id, appendAccomplishment(session.accomplishment, text))
     }
   }
 
-  async function completeMilestoneAndLeave() {
+  /** Si algo no se guardó, la pantalla se queda con lo escrito para reintentar. */
+  async function leave(completeMilestone: boolean) {
     setSaving(true)
-    await saveNote()
-    if (currentMilestone) await setMilestoneDone(currentMilestone.id, true).catch(() => {})
-    navigate('/', { replace: true })
-  }
-
-  async function leaveWithNote() {
-    setSaving(true)
-    await saveNote()
-    navigate('/', { replace: true })
+    setSyncNotice(null)
+    try {
+      await saveNote()
+      if (completeMilestone && currentMilestone) await setMilestoneDone(currentMilestone.id, true)
+      navigate('/', { replace: true })
+    } catch {
+      setSyncNotice('No se pudo guardar tu avance. Inténtalo de nuevo; el cierre de la sesión ya quedó.')
+      setSaving(false)
+    }
   }
 
   // Modo enfoque: con el reloj corriendo, esta pantalla es la única — para
@@ -861,6 +871,12 @@ export function SessionRun() {
           </span>
         </div>
 
+        {syncNotice && (
+          <div className="alert alert--warn" role="alert" style={{ width: '100%', maxWidth: 360 }}>
+            {syncNotice}
+          </div>
+        )}
+
         {finishedStatus ? (
           <SessionFinished
             status={finishedStatus}
@@ -868,8 +884,8 @@ export function SessionRun() {
             milestone={currentMilestone}
             saving={saving}
             onNote={setNote}
-            onComplete={() => void completeMilestoneAndLeave()}
-            onLeave={() => void leaveWithNote()}
+            onComplete={() => void leave(true)}
+            onLeave={() => void leave(false)}
           />
         ) : (
           <>
@@ -924,7 +940,6 @@ export function SessionRun() {
             keepGoing={keepGoing}
             paused={Boolean(session.pausedAt)}
             why={goal.why}
-            syncNotice={syncNotice}
             awayNotice={ticking ? awayNotice : null}
             earlyFinish={earlyFinish}
             saving={saving}
@@ -934,6 +949,11 @@ export function SessionRun() {
                 showMissedHint
                 hint={`Llevas ${elapsedMinutes} min de ${session.targetValue}.`}
                 {...resolution}
+                onBack={() => {
+                  setEarlyFinish(false)
+                  setPartialValue(null)
+                  setNow(new Date())
+                }}
               />
             }
             onPause={() => void doPause()}
@@ -949,7 +969,7 @@ export function SessionRun() {
             target={session.targetValue}
             unit={session.unit}
             saving={saving}
-            onCount={setCount}
+            onCount={changeCount}
             onFinish={(st, v) => void finish(st, v)}
           />
         )}

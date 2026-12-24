@@ -28,9 +28,9 @@ function executors(failOn?: DayOp['kind']) {
 }
 
 const ops: DayOp[] = [
-  { kind: 'createEvent', ref: 'new:1', title: 'Gimnasio', start: '07:00', end: '08:00' },
+  { kind: 'createEvent', ref: 'new:1', title: 'Gimnasio', start: '07:00', end: '08:00', area: null },
   { kind: 'moveSession', ref: 'session:k1', sessionKey: 'k1', start: '18:00', prevStart: '17:00' },
-  { kind: 'createTask', ref: 'new:2', title: 'Banco' },
+  { kind: 'createTask', ref: 'new:2', title: 'Banco', area: null, durationMin: null, due: null, scope: 'day' },
 ]
 
 describe('runOps', () => {
@@ -48,6 +48,7 @@ describe('runOps', () => {
     expect(calls).toEqual(['createEvent:new:1', 'moveSession:session:k1'])
     expect(r.done).toHaveLength(1)
     expect(r.failed).toEqual(ops[1])
+    expect(r.error).toEqual(new Error('falló'))
   })
 })
 

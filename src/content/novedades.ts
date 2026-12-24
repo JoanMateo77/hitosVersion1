@@ -8,6 +8,25 @@ import type { Novedad } from '@/domain/novedades'
  */
 export const NOVEDADES: Novedad[] = [
   {
+    id: '2026-12-24',
+    titulo: 'Notas a pantalla completa y nada que perder',
+    items: [
+      'Notas se abre a pantalla completa, busca en todas a la vez y se fija o archiva deslizando la fila.',
+      'Si borras una tarea, un evento, una sesión o una etapa por error, toca "Deshacer".',
+      'Sin conexión, la app avisa, conserva lo que escribiste y te deja reintentar.',
+      'En una sesión puedes volver al reloj tras tocar "Terminé", y la pantalla no se apaga mientras corre.',
+    ],
+  },
+  {
+    id: '2026-12-23',
+    titulo: 'Tareas de la semana, también desde la Agenda',
+    items: [
+      'Anota lo que debe salir esta semana sin decidir el día: desde Hoy o con "Agregar" en la Agenda.',
+      'Escribe "Llamar al banco 30 min viernes" y la app reconoce el tiempo y el plazo.',
+      'Si falla la conexión al guardar una tarea, tu texto sigue ahí para reintentar.',
+    ],
+  },
+  {
     id: '2026-11-07',
     titulo: 'Organiza tu día con IA',
     items: [

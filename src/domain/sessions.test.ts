@@ -40,6 +40,7 @@ function session(over: Partial<Session> = {}): Session {
     status: 'pending',
     pausedAt: null,
     pausedTotalSeconds: 0,
+    accomplishment: null,
     createdAt: '2026-06-10T00:00:00Z',
     ...over,
   }

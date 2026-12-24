@@ -1,13 +1,13 @@
 import type { CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
-import type { Goal, Habit, HabitCheck, Milestone, Session } from '@/lib/types'
+import type { Goal, Habit, HabitCheck, HabitSkip, Milestone, Session } from '@/lib/types'
 import { listGoals } from '@/services/goals'
 import { listDoneMilestones, milestoneProgressByGoal } from '@/services/milestones'
 import { listScheduleForUser } from '@/services/schedule'
 import { listSessionsInRange } from '@/services/sessions'
-import { listHabitChecksInRange, listHabits } from '@/services/habits'
-import { habitCompleteDates, habitStreak } from '@/domain/habits'
+import { listHabitChecksInRange, listHabitSkipsInRange, listHabits } from '@/services/habits'
+import { skipSetOf, topHabitStreak } from '@/domain/habits'
 import { getNiche } from '@/domain/niches'
 import { isGoalClosed } from '@/domain/goals'
 import {
@@ -29,7 +29,7 @@ import { useCachedData } from '@/hooks/useCachedData'
 import { Disclosure } from '@/components/Disclosure'
 import { LoadingScreen } from '@/components/LoadingScreen'
 import { SkeletonList } from '@/components/Skeleton'
-import { IconCheck, IconFlame, IconMinus, IconProgress } from '@/components/icons'
+import { IconCheck, IconChevronLeft, IconFlame, IconMinus, IconProgress } from '@/components/icons'
 import { NicheGlyph } from '@/components/NicheGlyph'
 import type { Task } from '@/lib/types'
 import { listTasksForStats } from '@/services/taskFocus'
@@ -67,7 +67,7 @@ export function Progress() {
   const { data, loading, error } = useCachedData(
     `progress:${userId}`,
     async () => {
-      const [goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, tasks] =
+      const [goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, habitSkips, tasks] =
         await Promise.all([
           listGoals(userId),
           listScheduleForUser(userId),
@@ -79,9 +79,10 @@ export function Progress() {
           listHabitChecksInRange(userId, addDays(today, -(HISTORY_DAYS - 1)), today).catch(
             () => [] as HabitCheck[],
           ),
+          listHabitSkipsInRange(userId, addDays(today, -(HISTORY_DAYS - 1)), today).catch(() => [] as HabitSkip[]),
           listTasksForStats(userId, `${addDays(weekStart, -7 * (STATS_WEEKS - 1))}T00:00:00`).catch(() => [] as Task[]),
         ])
-      return { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, tasks }
+      return { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, habitSkips, tasks }
     },
     [userId],
   )
@@ -98,7 +99,7 @@ export function Progress() {
   }
   if (error || !data) return <LoadingScreen error={error ?? 'No se pudo cargar tu progreso.'} />
 
-  const { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, tasks } = data
+  const { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, habitSkips, tasks } = data
   const taskTime = estimateStats(tasks, today)
   const showTaskTime = taskTime.thisWeek.total > 0 || taskTime.weeks.some((w) => w.count > 0) || taskTime.byArea.length > 0
   const goalById = new Map(goals.map((g) => [g.id, g]))
@@ -107,13 +108,7 @@ export function Progress() {
 
   // ----- Tus hábitos: semana y racha por hábito (mismo lenguaje visual que Hábitos) -----
   const activeHabits = habits.filter((h) => h.archivedAt === null)
-  // Solo los días COMPLETOS (todas las repeticiones) cuentan para racha y
-  // semana: la misma vara que Hoy y Hábitos, o las pantallas se contradicen.
-  const habitDates = new Map(activeHabits.map((h) => [h.id, habitCompleteDates(h, habitChecks)]))
-  const bestHabitStreak = Math.max(
-    0,
-    ...activeHabits.map((h) => habitStreak(habitDates.get(h.id) ?? new Set<string>(), h.weekdays, today)),
-  )
+  const bestHabitStreak = topHabitStreak(activeHabits, habitChecks, skipSetOf(habitSkips), today)
 
   // ----- Tu semana -----
   // Solo cuentan los bloques de metas ACTIVAS: las pausadas no aparecen en la
@@ -175,6 +170,10 @@ export function Progress() {
 
   return (
     <div className="screen">
+      <Link to="/perfil" className="back-link hide-on-desktop">
+        <IconChevronLeft size={18} />
+        Perfil
+      </Link>
       <header className="screen__header">
         <p className="muted small">Cómo vas avanzando</p>
         <h1 className="screen__title">Progreso</h1>

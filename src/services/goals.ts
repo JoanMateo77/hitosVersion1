@@ -2,6 +2,7 @@ import type { Goal, GoalColor, GoalStatus, NicheId } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { parseGoalColor } from '@/lib/goalAccent'
 import { UserMessageError } from '@/lib/errors'
+import { isMissingColumn } from '@/services/postgrestErrors'
 
 interface GoalRow {
   id: string
@@ -134,12 +135,9 @@ export interface GoalEdit {
   coverOnCard?: boolean
 }
 
-/** Códigos de "columna inexistente" (PostgreSQL y caché de esquema de PostgREST). */
-const MISSING_COLUMN = new Set(['42703', 'PGRST204'])
-
 /** Mensaje claro cuando falta la migración de color y portada. */
 export function appearanceError(error: { code?: string; message: string }): Error {
-  if (error.code && MISSING_COLUMN.has(error.code)) {
+  if (isMissingColumn(error)) {
     return new UserMessageError('Falta aplicar la migración 0019 para el color y la portada de la meta.')
   }
   return new Error(error.message)

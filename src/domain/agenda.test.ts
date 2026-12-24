@@ -3,7 +3,6 @@ import {
   assignEventsToSessions,
   defaultOpenBlock,
   eventSpan,
-  freeGaps,
   freeGapsMinutes,
   freeIntervals,
   gapLabel,
@@ -194,43 +193,6 @@ describe('defaultOpenBlock / nowLineIndex', () => {
   it('sin bloques: null y 0', () => {
     expect(defaultOpenBlock([], 600)).toBeNull()
     expect(nowLineIndex([], 600)).toBe(0)
-  })
-})
-
-describe('freeGaps', () => {
-  it('solo reporta huecos de 45 min o más, antes del ítem correspondiente', () => {
-    const items = [
-      { start: '08:00', end: '09:00' },
-      { start: '10:00', end: '10:30' }, // 60 min tras el fin del anterior
-      { start: '11:00', end: null }, // 30 min: no llega
-    ]
-    expect(freeGaps(items)).toEqual(new Map([[1, 60]]))
-  })
-  it('sin fin, el hueco se mide desde el inicio del ítem anterior', () => {
-    const items = [
-      { start: '08:00', end: null },
-      { start: '09:00', end: null },
-    ]
-    expect(freeGaps(items)).toEqual(new Map([[1, 60]]))
-  })
-  it('un solape no genera hueco', () => {
-    const items = [
-      { start: '08:00', end: '10:00' },
-      { start: '09:30', end: '11:00' },
-      { start: '12:00', end: null }, // 60 min tras las 11:00
-    ]
-    expect(freeGaps(items)).toEqual(new Map([[2, 60]]))
-  })
-  it('con minMinutes 60 ignora huecos de 45 min y reporta los de 60', () => {
-    const gaps = freeGaps(
-      [
-        { start: '08:00', end: '09:00' },
-        { start: '09:45', end: '10:00' },
-        { start: '11:00', end: '12:00' },
-      ],
-      60,
-    )
-    expect([...gaps.entries()]).toEqual([[2, 60]])
   })
 })
 

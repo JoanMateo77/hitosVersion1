@@ -1,4 +1,5 @@
 import type { Note, NoteItem, NotePlace } from '@/lib/types'
+import { daysUntil, formatTimeShort, meridiem, parseISO, todayISO } from '@/lib/date'
 
 export type NoteView = 'inbox' | 'goals' | 'areas' | 'ideas' | 'archived'
 
@@ -41,6 +42,36 @@ export function visibleNotes(notes: Note[], view: NoteView, query: string): Note
     )
     .filter((n) => matches(n, q))
     .sort(byPinnedThenRecent)
+}
+
+/** Búsqueda en todos los lugares a la vez; las archivadas van aparte. */
+export function searchNotes(notes: Note[], query: string): { active: Note[]; archived: Note[] } {
+  const q = fold(query.trim())
+  if (q === '') return { active: [], archived: [] }
+  const found = notes.filter((n) => matches(n, q)).sort(byPinnedThenRecent)
+  return {
+    active: found.filter((n) => n.archivedAt === null),
+    archived: found.filter((n) => n.archivedAt !== null),
+  }
+}
+
+/** Cuándo se editó, como en las apps de notas: hora si es hoy, luego día, luego fecha. */
+export function noteDateLabel(updatedAt: string, now: Date = new Date()): string {
+  const date = new Date(updatedAt)
+  const day = todayISO(date)
+  const ago = -daysUntil(day, todayISO(now))
+  if (ago <= 0) {
+    const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+    return `${formatTimeShort(time)} ${meridiem(time)}`
+  }
+  if (ago === 1) return 'Ayer'
+  if (ago < 7) {
+    const weekday = parseISO(day).toLocaleDateString('es', { weekday: 'long' })
+    return weekday.charAt(0).toUpperCase() + weekday.slice(1)
+  }
+  const month = parseISO(day).toLocaleDateString('es', { month: 'short' }).replace('.', '')
+  const year = date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`
+  return `${date.getDate()} ${month}${year}`
 }
 
 /** Notas no archivadas de una meta, con el mismo orden. */

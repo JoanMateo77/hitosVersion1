@@ -44,7 +44,7 @@ export function UpdatePassword({ onDone }: Readonly<{ onDone: () => void }>) {
           <PathIllustration width={150} done={2} />
           <h1 className="screen__title">Define tu contraseña nueva</h1>
           <p className="muted small center">
-            Entraste con el enlace de recuperación. Elige la contraseña que usarás de ahora en más.
+            Entraste con el enlace de recuperación. Elige la contraseña que usarás de ahora en adelante.
           </p>
         </header>
         <div className="field">

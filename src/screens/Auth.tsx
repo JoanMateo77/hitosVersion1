@@ -87,7 +87,7 @@ export function Auth() {
         // Solo avisamos si de verdad quedó pendiente de confirmar email; si el login
         // es inmediato, useAuth mete al usuario a la app sin un aviso a medias.
         if (needsConfirmation) {
-          setNotice('Listo, tu cuenta está creada. Revisa tu casilla para confirmar el email.')
+          setNotice('Listo, tu cuenta está creada. Revisa tu correo para confirmarla.')
           setShowResend(true)
         }
       } else {
@@ -113,7 +113,7 @@ export function Auth() {
     setLoading(true)
     try {
       await resendConfirmation(target)
-      setNotice('Te reenviamos el correo de confirmación. Revisa tu casilla.')
+      setNotice('Te reenviamos el correo de confirmación.')
       setShowResend(false)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo reenviar el correo.')

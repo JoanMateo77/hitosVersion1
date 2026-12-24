@@ -118,6 +118,26 @@ export async function deleteMilestone(id: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+/** Deshacer "Quitar": vuelve a insertar la misma etapa (mismo id, posición y fechas). */
+export async function restoreMilestone(m: Milestone): Promise<Milestone> {
+  const { data, error } = await supabase
+    .from('milestones')
+    .insert({
+      id: m.id,
+      goal_id: m.goalId,
+      user_id: m.userId,
+      title: m.title,
+      position: m.position,
+      target_date: m.targetDate,
+      done_at: m.doneAt,
+      created_at: m.createdAt,
+    })
+    .select('*')
+    .single()
+  if (error) throw new Error(error.message)
+  return mapMilestone(data as MilestoneRow)
+}
+
 /** Persiste un reorden (updates secuenciales: pocas filas, sin RPC). */
 export async function reorderMilestones(updates: { id: string; position: number }[]): Promise<void> {
   for (const u of updates) {

@@ -4,6 +4,7 @@
  * etapas (cliente). Imports relativos: lo carga vite.config.ts (ver goalPlan.ts).
  */
 import { areaGuide } from './planningMethod.js'
+import { cleanText, isRecord } from './aiJson.js'
 import { asData } from './promptData.js'
 import { honestReply } from './honestReply.js'
 import { timeData } from './goalPlan.js'
@@ -114,10 +115,6 @@ export const CRITERIA_RESPONSE_SCHEMA = {
   },
   required: ['options'],
 } as const
-
-function clean(text: string | null | undefined, max = 200): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
-}
 
 const attr = (s: string) => s.replaceAll('"', "'")
 
@@ -264,13 +261,9 @@ export function buildCriteriaPrompt(
     .join('\n')
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-}
-
 function str(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null
-  const t = clean(value, max)
+  const t = cleanText(value, max)
   return t.length > 0 ? t : null
 }
 
@@ -509,7 +502,7 @@ export function readStages(value: unknown): ChatStage[] {
   if (!Array.isArray(value)) return []
   return value
     .map((s): ChatStage | null => {
-      if (typeof s === 'string') return str(s, 200) ? { title: clean(s) } : null
+      if (typeof s === 'string') return str(s, 200) ? { title: cleanText(s) } : null
       if (!isRecord(s)) return null
       const title = str(s.title, 200)
       return title ? { title, done: s.done === true } : null

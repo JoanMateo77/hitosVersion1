@@ -237,6 +237,7 @@ describe('prompts', () => {
   it('conversación del problema: tras la instrucción y un "sí", el prompt pide no repetir y muestra lo ya dicho', () => {
     const budget: ChatContext = {
       title: 'Armar mi presupuesto mensual',
+      typeLabel: '',
       area: 'finanzas',
       canLogProgress: true,
       stages: [

@@ -1,3 +1,5 @@
+import { useScrollTopOnChange } from '@/hooks/useScrollTopOnChange'
+import { friendlyError } from '@/lib/errors'
 import { useState } from 'react'
 import { useSession } from '@/app/session'
 import { GOTO_WIZARD_KEY } from '@/app/onboardingIntent'
@@ -75,12 +77,13 @@ export function Onboarding() {
       else sessionStorage.removeItem(GOTO_WIZARD_KEY)
       setProfile(updated)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar. Inténtalo de nuevo.')
+      setError(friendlyError(err, 'No se pudo guardar. Inténtalo de nuevo.'))
       setSaving(false)
     }
   }
 
   const stepIndex = STEPS.indexOf(step)
+  useScrollTopOnChange(stepIndex)
 
   return (
     <main className="screen screen--full flow-screen">
@@ -126,6 +129,7 @@ export function Onboarding() {
               </div>
             ))}
           </div>
+          {error && <div className="alert alert--error" role="alert">{error}</div>}
           <button className="btn btn--primary btn--block" onClick={() => setStep('niche')}>
             Empezar
           </button>

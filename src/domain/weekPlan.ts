@@ -7,6 +7,7 @@
  */
 import type { WeekTaskContext } from './dayPlanAi.js'
 import { freeMinutes, planDay, type DayItem } from './dayPlan.js'
+import { cleanText, isRecord } from './aiJson.js'
 import { asData } from './promptData.js'
 import { honestReply } from './honestReply.js'
 import { formatDuration } from './timeFormat.js'
@@ -109,16 +110,13 @@ export function buildWeekPrompt(ctx: WeekPlanContext): string {
     .join('\n')
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v != null && typeof v === 'object' && !Array.isArray(v)
-const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
-
 /**
  * Valida la propuesta: solo ids y días recibidos, una vez cada tarea y nunca
  * después del plazo. null si la respuesta no sirve (la cadena prueba otro modelo).
  */
 export function parseWeekReply(raw: unknown, ctx: WeekPlanContext): WeekPlanReply | null {
   if (!isRecord(raw)) return null
-  const reply = honestReply(clean(raw.reply, 400))
+  const reply = honestReply(cleanText(raw.reply, 400))
   if (!reply) return null
   const tasks = new Map(ctx.tasks.map((t) => [t.id, t]))
   const days = new Set(ctx.days.map((d) => d.date))
@@ -134,7 +132,7 @@ export function parseWeekReply(raw: unknown, ctx: WeekPlanContext): WeekPlanRepl
       notes.push(lateNote(task, ctx))
       continue
     }
-    assignments.push({ taskId: task.id, date, reason: clean(a.reason, 140) })
+    assignments.push({ taskId: task.id, date, reason: cleanText(a.reason, 140) })
   }
   return { reply, assignments, notes }
 }

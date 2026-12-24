@@ -28,13 +28,16 @@ export function CriteriaSuggest({
   const [error, setError] = useState<string | null>(null)
   const asked = useRef(false)
 
-  async function ask(hint = '') {
+  /** Devuelve false si el coach no respondió. */
+  async function ask(hint = ''): Promise<boolean> {
     setLoading(true)
     setError(null)
     try {
       onOptions(await requestCriteria(context(), hint))
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No pudimos traer propuestas ahora.')
+      return false
     } finally {
       setLoading(false)
     }
@@ -124,7 +127,7 @@ export function CriteriaSuggest({
           ))}
         </div>
         <CoachComposer
-          onSend={(t) => void ask(t)}
+          onSend={ask}
           disabled={loading}
           placeholder="Ej.: algo sobre no endeudarme"
         />

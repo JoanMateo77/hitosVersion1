@@ -40,14 +40,16 @@ export function useCoachChat({
   }, [messages])
 
   const send = useCallback(
-    async (text: string) => {
+    /** Devuelve false si el coach no recibió el mensaje. */
+    async (text: string): Promise<boolean> => {
       const clean = text.trim()
-      if (!clean || pending) return
+      if (!clean || pending) return false
       const history = messagesRef.current.map((m) => ({ role: m.role, text: m.text }))
       const mine: CoachMessage = { id: tempId(), role: 'user', text: clean, proposal: null, createdAt: new Date().toISOString() }
       setMessages((prev) => [...prev, mine])
       setPending(true)
       setError(null)
+      let delivered = false
       try {
         const reply = await requestChat(getContext(), history, clean)
         const coach: CoachMessage = {
@@ -58,6 +60,7 @@ export function useCoachChat({
           createdAt: new Date().toISOString(),
         }
         setMessages((prev) => [...prev, coach])
+        delivered = true
         if (persist) {
           const saved = await persist([
             { role: 'user', text: mine.text, proposal: null },
@@ -74,10 +77,13 @@ export function useCoachChat({
           }
         }
       } catch (err) {
+        // Sin respuesta, el mensaje vuelve al cuadro de texto: en el hilo parecería enviado.
+        if (!delivered) setMessages((prev) => prev.filter((m) => m.id !== mine.id))
         setError(err instanceof Error ? err.message : 'El coach no pudo responder ahora.')
       } finally {
         setPending(false)
       }
+      return delivered
     },
     [getContext, pending, persist],
   )

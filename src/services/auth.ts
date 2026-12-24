@@ -1,3 +1,4 @@
+import { UserMessageError } from '@/lib/errors'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { sessionCache } from '@/lib/sessionCache'
@@ -40,7 +41,7 @@ export async function signUp(
     password,
     options: { emailRedirectTo: `${window.location.origin}/` },
   })
-  if (error) throw new Error(translateAuthError(error.message))
+  if (error) throw new UserMessageError(translateAuthError(error.message))
   return { needsConfirmation: data.session === null }
 }
 
@@ -51,12 +52,12 @@ export async function resendConfirmation(email: string): Promise<void> {
     email,
     options: { emailRedirectTo: `${window.location.origin}/` },
   })
-  if (error) throw new Error(translateAuthError(error.message))
+  if (error) throw new UserMessageError(translateAuthError(error.message))
 }
 
 export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await supabase.auth.signInWithPassword({ email, password })
-  if (error) throw new Error(translateAuthError(error.message))
+  if (error) throw new UserMessageError(translateAuthError(error.message))
 }
 
 /**
@@ -73,8 +74,8 @@ export async function signInWithGoogle(): Promise<void> {
   if (error) {
     const m = error.message.toLowerCase()
     if (m.includes('provider') && (m.includes('not enabled') || m.includes('disabled')))
-      throw new Error('Entrar con Google no está disponible por ahora. Usa tu email.')
-    throw new Error(translateAuthError(error.message))
+      throw new UserMessageError('Entrar con Google no está disponible por ahora. Usa tu email.')
+    throw new UserMessageError(translateAuthError(error.message))
   }
 }
 
@@ -82,19 +83,19 @@ export async function resetPassword(email: string): Promise<void> {
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${window.location.origin}/`,
   })
-  if (error) throw new Error(translateAuthError(error.message))
+  if (error) throw new UserMessageError(translateAuthError(error.message))
 }
 
 /** Define la contraseña nueva tras entrar por el enlace de recuperación. */
 export async function updatePassword(password: string): Promise<void> {
   const { error } = await supabase.auth.updateUser({ password })
-  if (error) throw new Error(translateAuthError(error.message))
+  if (error) throw new UserMessageError(translateAuthError(error.message))
 }
 
 export async function signOut(): Promise<void> {
   sessionCache.clear()
   const { error } = await supabase.auth.signOut()
-  if (error) throw new Error(error.message)
+  if (error) throw new UserMessageError(translateAuthError(error.message))
 }
 
 /**
@@ -104,13 +105,13 @@ export async function signOut(): Promise<void> {
 export async function deleteAccount(): Promise<void> {
   sessionCache.clear()
   const { error } = await supabase.rpc('delete_my_account')
-  if (error) throw new Error(translateAuthError(error.message))
+  if (error) throw new UserMessageError(translateAuthError(error.message))
   await supabase.auth.signOut().catch(() => {})
 }
 
 export async function getSession(): Promise<Session | null> {
   const { data, error } = await supabase.auth.getSession()
-  if (error) throw new Error(error.message)
+  if (error) throw new UserMessageError(translateAuthError(error.message))
   return data.session
 }
 

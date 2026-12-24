@@ -1,7 +1,9 @@
 import type { NicheId, Task, TaskSource, TaskStatus } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { addDays, startOfWeek } from '@/lib/date'
-import { isMissingColumn, readArea, withoutArea } from '@/services/areaColumn'
+import { readArea, withoutArea } from '@/services/areaColumn'
+import { isMissingColumn } from '@/services/postgrestErrors'
+import { shortTime } from '@/domain/timeFormat'
 
 export interface TaskRow {
   id: string
@@ -32,8 +34,7 @@ export function mapTask(row: TaskRow): Task {
     title: row.title,
     planDate: row.plan_date,
     weekStart: row.week_start ?? null,
-    // Postgres devuelve el tipo time como "HH:MM:SS".
-    startTime: row.start_time ? row.start_time.slice(0, 5) : null,
+    startTime: shortTime(row.start_time),
     durationMin: row.duration_min ?? null,
     dueDate: row.due_date ?? null,
     spentSeconds: row.spent_seconds ?? 0,
@@ -235,6 +236,31 @@ export function updateTaskTitle(taskId: string, title: string): Promise<Task> {
 export async function deleteTask(taskId: string): Promise<void> {
   const { error } = await supabase.from('tasks').delete().eq('id', taskId)
   if (error) throw new Error(error.message)
+}
+
+/** Deshacer un borrado: vuelve a insertar la misma tarea (mismo id y fechas). */
+export async function restoreTask(task: Task): Promise<Task> {
+  const row: Record<string, unknown> = {
+    id: task.id,
+    user_id: task.userId,
+    goal_id: task.goalId,
+    title: task.title,
+    plan_date: task.planDate,
+    source: task.source,
+    status: task.status,
+    created_at: task.createdAt,
+    done_at: task.doneAt,
+  }
+  // Solo las que traen valor: en una base sin las migraciones 0022 y 0023 esas columnas no existen.
+  if (task.area) row.area = task.area
+  if (task.weekStart) row.week_start = task.weekStart
+  if (task.startTime) row.start_time = task.startTime
+  if (task.durationMin) row.duration_min = task.durationMin
+  if (task.dueDate) row.due_date = task.dueDate
+  if (task.spentSeconds) row.spent_seconds = task.spentSeconds
+  const { data, error } = await supabase.from('tasks').insert(row).select('*').single()
+  if (error) throw new Error(error.message)
+  return mapTask(data as TaskRow)
 }
 
 /** Fecha (ISO) de la última acción completada por meta. Para alertas de olvido. */

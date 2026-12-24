@@ -92,7 +92,7 @@ describe('dayLoad', () => {
     expect(load).toEqual({ estimatedMin: 90, withoutEstimate: 1, freeMin: 180, over: false })
   })
   it('marca exceso cuando lo estimado supera lo libre', () => {
-    expect(dayLoad([task({ durationMin: 240 })], 180).over).toBe(true)
+    expect(dayLoad([task({ durationMin: 240 })], 180)?.over).toBe(true)
   })
   it('sin ninguna tarea con duración no hay carga que mostrar', () => {
     expect(dayLoad([task()], 180)).toBeNull()

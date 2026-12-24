@@ -500,3 +500,17 @@ describe('laterTodayItems', () => {
     ).toEqual([])
   })
 })
+
+describe('sesión cerrada con "no pude"', () => {
+  it('queda resuelta, pero lo dice en vez de darse por hecha', () => {
+    const [item] = laterTodayItems({
+      sessions: [{ session: session({ status: 'missed', plannedTime: '09:00' }), goalTitle: 'Correr' }],
+      habits: [],
+      habitChecks: [],
+      tasks: [],
+      events: [],
+      today: '2026-09-21',
+    })
+    expect(item).toMatchObject({ done: true, missed: true, subtitle: 'No pude' })
+  })
+})

@@ -1,8 +1,8 @@
-import type { Cadence, Goal, GoalTemplate, PreferredMoment, ScheduleBlock, TargetKind } from '@/lib/types'
-import { formatDuration, formatTime12, parseISO } from '@/lib/date'
+import type { Goal, GoalTemplate, PreferredMoment, ScheduleBlock, TargetKind } from '@/lib/types'
+import { formatDuration, formatTime12, weekdayMon0 } from '@/lib/date'
 import { minutesToTime, timeToMinutes } from '@/domain/clock'
 
-export { minutesToTime, timeToMinutes }
+export { minutesToTime, timeToMinutes, weekdayMon0 }
 
 /**
  * Compromiso medible (Fase 1 del spec base-solida).
@@ -15,11 +15,6 @@ export { minutesToTime, timeToMinutes }
 export const WEEKDAY_PLURALS = [
   'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos',
 ] as const
-
-/** Convierte una fecha ISO al índice de día con lunes=0 (getDay usa domingo=0). */
-export function weekdayMon0(dateISO: string): number {
-  return (parseISO(dateISO).getDay() + 6) % 7
-}
 
 /**
  * Un bloque de compromiso todavía sin persistir (lo arma el wizard). Al editar
@@ -245,21 +240,4 @@ export function buildMilestonesFromTemplate(
     targetDate: null,
     done: position < doneCount,
   }))
-}
-
-/**
- * Mapea la cadencia legacy de plantillas a días comprometidos (backfill).
- * Convención lunes=0; reemplaza a la cadencia fija de las plantillas legacy.
- */
-export function weekdaysForCadence(cadence: Cadence): number[] {
-  switch (cadence) {
-    case 'daily':
-      return [0, 1, 2, 3, 4, 5, 6]
-    case 'weekdays':
-      return [0, 1, 2, 3, 4]
-    case 'thrice_week':
-      return [0, 2, 4]
-    case 'weekly':
-      return [0]
-  }
 }
