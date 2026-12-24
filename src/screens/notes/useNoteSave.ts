@@ -99,6 +99,9 @@ export function useNoteSave({
   const ownsDraft = useRef(recovered)
   /** false: el navegador no dejó escribir el último borrador. */
   const draftStored = useRef(true)
+  const fromDraft = useRef(recovered)
+  const [firstKey] = useState(() => JSON.stringify(written))
+  const touched = useRef(false)
 
   /** Dónde puede estar el borrador: el de la nota y, si nació aquí, el de "nota nueva". */
   function draftSlots() {
@@ -114,6 +117,7 @@ export function useNoteSave({
   }
   /** La persona eligió recuperar el borrador: se limpia como cualquier otro rescate. */
   function adoptDraft() {
+    fromDraft.current = true
     ownsDraft.current = true
   }
   function clearDraft() {
@@ -162,6 +166,10 @@ export function useNoteSave({
    * (se borra al salir si queda así).
    */
   function ensureSaved(text: Written = written, keepBlank = false): Promise<Note | null> {
+    // Sin tocar no hay nada propio que enviar: repetir lo leído pisaría lo que aún hace fila.
+    if (!fromDraft.current && !touched.current && JSON.stringify(text) === firstKey) {
+      return line.queue.then(() => line.saved)
+    }
     const content = cleanContent(text)
     const blank = isBlankNote(content)
     const known = line.saved
@@ -218,7 +226,6 @@ export function useNoteSave({
   // --- Automático -------------------------------------------------------------
   const writtenKey = JSON.stringify(written)
   const writtenRef = useRef(written)
-  const firstKey = useRef(writtenKey)
   const persistRef = useRef(persist)
   // Los temporizadores y el desmontaje leen lo último escrito, no lo del primer render.
   useEffect(() => {
@@ -227,12 +234,13 @@ export function useNoteSave({
   })
   useEffect(() => {
     // Abrir la hoja no es escribir: sin cambios no hay nada que guardar.
-    if (writtenKey === firstKey.current) return
+    if (writtenKey === firstKey && !touched.current) return
+    touched.current = true
     const t = window.setTimeout(() => {
       if (!doneRef.current) persistRef.current(writtenRef.current, true)
     }, AUTOSAVE_MS)
     return () => window.clearTimeout(t)
-  }, [writtenKey])
+  }, [writtenKey, firstKey])
 
   // --- Segundo plano -------------------------------------------------------------
   useEffect(() => {

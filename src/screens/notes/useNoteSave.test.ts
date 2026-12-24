@@ -408,3 +408,35 @@ describe('con la red colgada', () => {
     expect(loadNoteDraft('user-a', null, null)).toBeNull()
   })
 })
+
+describe('hoja que se abre sobre un alta todavía en camino', () => {
+  /** «idea» sale, «idea larga» hace fila, y la lista ya enseña «idea». */
+  async function creating() {
+    const sheet = open()
+    const release = db.hold()
+    sheet.rerender({ written: text('idea') })
+    await wait(AUTOSAVE_MS)
+    sheet.rerender({ written: text('idea larga') })
+    sheet.unmount()
+    await wait()
+    const id = loadNoteDraft('user-a', null, null)!.draftId!
+    const listed: Note = {
+      id, userId: 'user-a', title: null, body: 'idea', items: null, place: 'inbox', goalId: null, area: null,
+      pinned: false, archivedAt: null, createdAt: '2025-12-01T00:00:00Z', updatedAt: '2025-12-01T00:00:00Z',
+    }
+    return { release, listed }
+  }
+
+  it.each([
+    ['cerrarla', async (sheet: ReturnType<typeof open>) => sheet.unmount()],
+    ['fijarla', async (sheet: ReturnType<typeof open>) => void sheet.result.current.ensureSaved()],
+  ])('abrirla sin tocar nada y %s no pisa lo que hace fila', async (_name, act_) => {
+    const { release, listed } = await creating()
+    const opened = open({ note: listed })
+    await act(async () => void (await act_(opened)))
+    await wait()
+    release()
+    await wait()
+    expect(bodies()).toEqual(['idea larga'])
+  })
+})

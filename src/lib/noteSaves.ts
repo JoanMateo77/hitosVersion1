@@ -32,10 +32,10 @@ export function linkNoteLine(id: string, line: NoteLine): void {
   }
 }
 
-/** `note` es la versión que la pantalla acaba de leer: manda si no hay nada en camino. */
+/** `note` es la versión que la pantalla acaba de leer: manda si no hay nada en camino ni otra sabida. */
 export function openNoteLine(id: string, note: Note | null): NoteLine {
   const line = lines.get(id) ?? { queue: Promise.resolve(), pending: 0, saved: note }
-  if (line.pending === 0) line.saved = note
+  if (line.pending === 0 || line.saved === null) line.saved = note
   linkNoteLine(id, line)
   return line
 }
