@@ -140,6 +140,8 @@ export function ProfileScreen() {
       await signOut()
     } catch (err) {
       toast(friendlyError(err, 'No se pudo cerrar sesión. Inténtalo de nuevo.'), 'warning')
+      // Los recordatorios ya se quitaron antes de intentarlo.
+      setPush(await getPushState().catch(() => 'unsupported' as const))
       setSigningOut(false)
     }
   }

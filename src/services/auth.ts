@@ -1,4 +1,5 @@
 import { UserMessageError } from '@/lib/errors'
+import { removeDevicePush } from '@/lib/push'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { sessionCache } from '@/lib/sessionCache'
@@ -95,6 +96,7 @@ export async function updatePassword(password: string): Promise<void> {
 
 export async function signOut(): Promise<void> {
   sessionCache.clear()
+  await removeDevicePush()
   const { error } = await supabase.auth.signOut()
   // Si falla, la sesión sigue abierta y sus borradores se conservan.
   if (error) throw new UserMessageError(translateAuthError(error.message))

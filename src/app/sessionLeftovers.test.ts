@@ -8,6 +8,9 @@ import { signOut } from '@/services/auth'
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
 
+const removeDevicePush = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/lib/push', () => ({ removeDevicePush }))
+
 const fake = vi.hoisted(() => ({
   signOutError: null as { message: string } | null,
   user: 'user-a',
@@ -55,6 +58,7 @@ beforeEach(() => {
   sessionStorage.clear()
   localStorage.clear()
   fake.listeners.clear()
+  removeDevicePush.mockClear()
   fake.signOutError = null
   fake.user = 'user-a'
 })
@@ -142,6 +146,7 @@ describe('sesión caducada o cambio de cuenta sin cerrar sesión', () => {
     const { result } = renderHook(() => useAuth())
     await waitFor(() => expect(result.current.user?.id).toBe('user-b'))
     expect(sessionValues()).toEqual(ACCOUNT_SESSION.map(() => null))
+    expect(removeDevicePush).toHaveBeenCalledTimes(1)
     act(() => fake.listeners.forEach((l) => l('SIGNED_IN', { user: { id: 'user-a' } })))
     expect(sessionValues()).not.toContain(null)
   })

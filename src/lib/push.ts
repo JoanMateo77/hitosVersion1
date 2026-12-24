@@ -66,15 +66,42 @@ export async function enablePush(userId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+async function dropSubscription(reg: ServiceWorkerRegistration): Promise<void> {
+  const sub = await reg.pushManager.getSubscription()
+  if (!sub) return
+  // A la vez: un servidor que no responde no puede dejar viva la suscripción del navegador.
+  await Promise.all([
+    sub.unsubscribe().catch(() => false),
+    supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint),
+  ])
+}
+
 /** Borra la suscripción de este navegador (local + servidor). */
 export async function disablePush(): Promise<void> {
   if (!pushSupported()) return
-  const reg = await navigator.serviceWorker.ready
-  const sub = await reg.pushManager.getSubscription()
-  if (!sub) return
-  const endpoint = sub.endpoint
-  await sub.unsubscribe().catch(() => {})
-  await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint)
+  await dropSubscription(await navigator.serviceWorker.ready)
+}
+
+/** navigator.serviceWorker.ready puede no resolverse nunca: tope para no colgar el cierre de sesión. */
+export const PUSH_REMOVAL_LIMIT_MS = 3000
+
+// Llamar con la sesión aún abierta: la política de push_subscriptions solo deja borrar al dueño.
+export async function removeDevicePush(): Promise<void> {
+  if (!pushSupported()) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PUSH_REMOVAL_LIMIT_MS)
+  })
+  const removal = navigator.serviceWorker.ready.then(async (reg) => {
+    // Sin esperarlos: los avisos visibles llevan títulos de metas.
+    void reg
+      .getNotifications?.()
+      .then((shown) => shown.forEach((n) => n.close()))
+      .catch(() => {})
+    await dropSubscription(reg)
+  })
+  await Promise.race([removal.catch(() => {}), limit])
+  clearTimeout(timer)
 }
 
 /** Mantiene la zona horaria del perfil al día (el recordatorio llega en TU hora). */

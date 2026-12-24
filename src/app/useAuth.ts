@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { removeDevicePush } from '@/lib/push'
 import { claimSessionData } from '@/lib/sessionLeftovers'
 import { getSession, onAuthChange } from '@/services/auth'
 
@@ -22,7 +23,8 @@ export function useAuth(): AuthState {
 
     // Antes de setUser: las pantallas leen sus borradores al montarse.
     const enter = (next: User | null) => {
-      if (next) claimSessionData(next.id)
+      // Si el dispositivo era de otra cuenta, sus avisos no deben llegarle a esta.
+      if (next && claimSessionData(next.id)) void removeDevicePush()
       setUser(next)
     }
 
