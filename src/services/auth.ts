@@ -1,7 +1,7 @@
 import { UserMessageError } from '@/lib/errors'
 import { removeDevicePush } from '@/lib/push'
 import type { Session, User } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase'
+import { AUTH_STORAGE_KEY, supabase } from '@/lib/supabase'
 import { sessionCache } from '@/lib/sessionCache'
 import { clearSessionData } from '@/lib/sessionLeftovers'
 import { deleteAccountPhotos } from '@/services/accountPhotos'
@@ -133,8 +133,22 @@ export async function deleteAccount(): Promise<void> {
   // Después del RPC: si la cuenta no se borró, sus avisos y borradores se quedan.
   // La fila de push_subscriptions ya cayó en cascada; esto cancela la del navegador.
   await removeDevicePush()
-  await supabase.auth.signOut().catch(() => {})
+  const closed = await supabase.auth.signOut().then(
+    ({ error: signOutError }) => !signOutError,
+    () => false,
+  )
   clearSessionData()
+  if (!closed) dropStoredSession()
+}
+
+/** Sin red, signOut conserva la sesión aun con scope 'local': se quita a mano y se recarga. */
+function dropStoredSession(): void {
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    /* sin almacenamiento la sesión solo vivía en memoria */
+  }
+  location.replace('/')
 }
 
 export async function getSession(): Promise<Session | null> {

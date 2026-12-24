@@ -2,6 +2,11 @@ import { createClient } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Sin claves, un valor VÁLIDO: createClient lanza con la URL vacía.
+const clientUrl = url || 'http://localhost:54321'
+
+/** Igual al valor por defecto de supabase-js: si cambia, se cierran todas las sesiones abiertas. */
+export const AUTH_STORAGE_KEY = `sb-${new URL(clientUrl.trim()).hostname.split('.')[0]}-auth-token`
 
 /**
  * ¿Están las claves cargadas? La app muestra una pantalla de ayuda en vez de
@@ -18,10 +23,11 @@ export const isSupabaseConfigured = Boolean(url && anonKey)
  * pantalla de configuración. Sin claves reales nunca se llega a hacer requests.
  */
 export const supabase = createClient(
-  url || 'http://localhost:54321',
+  clientUrl,
   anonKey || 'placeholder-anon-key',
   {
     auth: {
+      storageKey: AUTH_STORAGE_KEY,
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,

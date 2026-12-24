@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionCache } from '@/lib/sessionCache'
 
 type Bucket = 'avatars' | 'goal-covers'
@@ -7,6 +7,7 @@ const files: Record<Bucket, Set<string>> = { avatars: new Set(), 'goal-covers': 
 const log: string[] = []
 const fail: { list?: Bucket; remove?: (path: string) => boolean; silent?: boolean; rpc?: boolean } = {}
 let uid: string | null = 'u1'
+let stored = new Map<string, string>()
 
 /** Como Storage: lista un solo nivel, las subcarpetas llegan con id null y como mucho `limit` entradas. */
 function bucket(id: Bucket) {
@@ -40,6 +41,7 @@ const auth = vi.hoisted(() => ({
 }))
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', () => ({
+  AUTH_STORAGE_KEY: 'sb-test-auth-token',
   supabase: { auth, rpc, storage: { from: (id: Bucket) => bucket(id) } },
 }))
 
@@ -72,7 +74,12 @@ beforeEach(() => {
     return { error: fail.rpc ? { message: 'boom' } : null }
   })
   sessionCache.set('goals:user-a', ['meta privada'])
+  stored = new Map([['sb-test-auth-token', 'token'], ['hito-theme', 'dark']])
+  vi.stubGlobal('localStorage', { removeItem: (key: string) => void stored.delete(key) })
+  vi.stubGlobal('location', { replace: (url: string) => void log.push(`replace:${url}`) })
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('cerrar sesión y borrar la cuenta', () => {
   it('cerrar sesión vacía los datos en memoria aunque el servidor falle', async () => {
@@ -121,6 +128,22 @@ describe('limpieza del dispositivo al borrar la cuenta', () => {
     await expect(deleteAccount()).resolves.toBeUndefined()
     expect(device.removeDevicePush).toHaveBeenCalledOnce()
     expect(device.clearSessionData).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['responde con error', () => auth.signOut.mockResolvedValue({ error: { message: 'Failed to fetch' } })],
+    ['lanza', () => auth.signOut.mockRejectedValue(new Error('boom'))],
+  ])('si el cierre de sesión %s, quita la sesión guardada y recarga en el acceso', async (_name, breakSignOut) => {
+    breakSignOut()
+    device.clearSessionData.mockImplementation(() => void log.push('clear'))
+    await deleteAccount()
+    expect([...stored.keys()]).toEqual(['hito-theme'])
+    expect(log.slice(-2)).toEqual(['clear', 'replace:/'])
+  })
+
+  it('si la sesión se cierra bien, no recarga: la app ya vuelve sola al acceso', async () => {
+    await deleteAccount()
+    expect(log).not.toContain('replace:/')
   })
 })
 
