@@ -23,7 +23,7 @@ export function useOrphanDraft(listed: Note[] | null, sheetOpen: boolean, goalId
     )
     async function firstGone() {
       for (const d of missing) {
-        if (!(await noteExists(d.noteId!))) return d
+        if (!(await noteExists(userId, d.noteId!))) return d
       }
       return null
     }

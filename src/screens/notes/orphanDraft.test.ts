@@ -111,6 +111,14 @@ describe('texto de una nota eliminada en otro dispositivo', () => {
     expect(offer()).toBeNull()
   })
 
+  it('sin sesión no se da ninguna por eliminada', async () => {
+    leaveDraft()
+    db.signedInAs(null)
+    show(createElement(Notes))
+    await wait()
+    expect(offer()).toBeNull()
+  })
+
   it('si las notas no se pudieron cargar, no se da ninguna por eliminada', async () => {
     leaveDraft()
     db.fail(OFFLINE)

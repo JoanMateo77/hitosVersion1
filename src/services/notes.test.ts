@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OFFLINE } from '@/test/fakeDb'
-import { createNote, deleteNote, listNotes, restoreNote, updateNote } from './notes'
+import { createNote, deleteNote, listNotes, NoteGoneError, noteExists, restoreNote, updateNote } from './notes'
 
 const db = await vi.hoisted(async () => (await import('@/test/fakeDb')).createFakeDb())
 vi.mock('@/lib/supabase', () => ({ supabase: db.client }))
@@ -66,5 +66,32 @@ describe('repetir un alta que ya había llegado', () => {
     edit()
     expect((await create('con más texto')).id).not.toBe(id)
     expect(bodies()).toEqual(['del otro dispositivo', 'con más texto'])
+  })
+})
+
+describe('dar una nota por eliminada', () => {
+  const update = () => updateNote('no-esta', { body: 'x' })
+
+  it('con la misma sesión antes y después, sí', async () => {
+    await expect(update()).rejects.toBeInstanceOf(NoteGoneError)
+    expect(await noteExists('user-a', 'no-esta')).toBe(false)
+  })
+
+  it.each([
+    ['sin sesión', () => db.signedInAs(null)],
+    ['con la sesión de otra cuenta', () => db.signedInAs('user-b')],
+  ])('%s no se concluye nada al preguntar', async (_name, breakSession) => {
+    breakSession()
+    await expect(noteExists('user-a', 'no-esta')).rejects.toThrow()
+  })
+
+  it('una escritura sin sesión es un error corriente', async () => {
+    db.signedInAs(null)
+    await expect(update()).rejects.not.toBeInstanceOf(NoteGoneError)
+  })
+
+  it('tampoco si la sesión cambia mientras se escribe', async () => {
+    db.beforeNextUpdate(() => db.signedInAs(null))
+    await expect(update()).rejects.not.toBeInstanceOf(NoteGoneError)
   })
 })

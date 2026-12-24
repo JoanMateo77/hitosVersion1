@@ -69,10 +69,13 @@ export async function listNotes(userId: string): Promise<Note[]> {
 }
 
 /** Lanza si no se pudo preguntar: eso no significa que la nota no exista. */
-export async function noteExists(id: string): Promise<boolean> {
+export async function noteExists(userId: string, id: string): Promise<boolean> {
+  const before = await sessionUserId()
   const { data, error } = await supabase.from('notes').select('id').eq('id', id).maybeSingle()
   if (error) throw failure(error)
-  return data !== null
+  if (data !== null) return true
+  if (before !== userId || (await sessionUserId()) !== userId) throw new Error('Sin sesión con la que comprobarlo')
+  return false
 }
 
 export interface NewNoteInput {
@@ -131,14 +134,21 @@ async function repeatCreate(userId: string, id: string, input: NewNoteInput): Pr
   return createNote(userId, { ...input, id: undefined })
 }
 
+async function sessionUserId(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession()
+  return data.session?.user.id ?? null
+}
+
 async function patchNote(id: string, patch: Record<string, unknown>): Promise<Note> {
+  // Sin sesión RLS no devuelve filas: "no hay ninguna" solo vale con la misma antes y después.
+  const user = await sessionUserId()
   const { data, error } = await supabase
     .from('notes')
     .update(patch)
     .eq('id', id)
     .select('*')
     .single()
-  if (error?.code === NO_ROWS) throw new NoteGoneError()
+  if (error?.code === NO_ROWS && user !== null && (await sessionUserId()) === user) throw new NoteGoneError()
   if (error) throw failure(error)
   return mapNote(data as NoteRow)
 }

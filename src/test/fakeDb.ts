@@ -18,6 +18,7 @@ export function createFakeDb() {
   const tables = new Map<string, Row[]>()
   let failure: DbError | null = null
   let viewer: string | null = null
+  let sessionUser: string | null = 'user-a'
   const visible = (row: Row) => viewer === null || row.user_id === viewer
   let gate: Promise<void> = Promise.resolve()
   let nextId = 0
@@ -87,7 +88,16 @@ export function createFakeDb() {
   }
 
   return {
-    client: { from: query },
+    client: {
+      from: query,
+      auth: {
+        getSession: async () => ({ data: { session: sessionUser ? { user: { id: sessionUser } } : null }, error: null }),
+      },
+    },
+    /** Quién tiene sesión; null = las peticiones salen sin ella. */
+    signedInAs(userId: string | null) {
+      sessionUser = userId
+    },
     rows,
     seed(table: string, ...seeded: Row[]) {
       rows(table).push(...seeded.map((row) => ({ ...row })))
@@ -115,6 +125,7 @@ export function createFakeDb() {
       failure = null
       beforeUpdate = null
       viewer = null
+      sessionUser = 'user-a'
       gate = Promise.resolve()
       nextId = 0
       clock = 0
