@@ -43,6 +43,10 @@ vi.mock('@/lib/supabase', () => ({
   supabase: { auth, rpc, storage: { from: (id: Bucket) => bucket(id) } },
 }))
 
+const device = vi.hoisted(() => ({ removeDevicePush: vi.fn(), clearSessionData: vi.fn() }))
+vi.mock('@/lib/push', () => ({ removeDevicePush: device.removeDevicePush }))
+vi.mock('@/lib/sessionLeftovers', () => ({ clearSessionData: device.clearSessionData }))
+
 const { deleteAccount, signIn, signOut } = await import('./auth')
 
 const deleted = () => log.includes('rpc:delete_my_account')
@@ -88,6 +92,35 @@ describe('cerrar sesión y borrar la cuenta', () => {
     await expect(deleteAccount()).resolves.toBeUndefined()
     expect(rpc).toHaveBeenCalledWith('delete_my_account')
     expect(auth.signOut).toHaveBeenCalled()
+  })
+})
+
+describe('limpieza del dispositivo al borrar la cuenta', () => {
+  it('cancela los avisos y borra los datos locales solo después de borrar la cuenta', async () => {
+    device.removeDevicePush.mockImplementation(async () => void log.push('push'))
+    device.clearSessionData.mockImplementation(() => void log.push('clear'))
+    await deleteAccount()
+    expect(log).toEqual(['remove:avatars', 'remove:goal-covers', 'rpc:delete_my_account', 'push', 'signOut', 'clear'])
+  })
+
+  it.each([
+    ['fallan las fotos', () => { fail.list = 'avatars' }],
+    ['falla el RPC', () => { fail.rpc = true }],
+  ])('si %s, conserva los avisos y los borradores', async (_name, breakDeletion) => {
+    breakDeletion()
+    await expect(deleteAccount()).rejects.toThrow()
+    expect(device.removeDevicePush).not.toHaveBeenCalled()
+    expect(device.clearSessionData).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['responde con error', () => auth.signOut.mockResolvedValue({ error: { message: 'Failed to fetch' } })],
+    ['lanza', () => auth.signOut.mockRejectedValue(new Error('user not found'))],
+  ])('limpia aunque el cierre de sesión final %s', async (_name, breakSignOut) => {
+    breakSignOut()
+    await expect(deleteAccount()).resolves.toBeUndefined()
+    expect(device.removeDevicePush).toHaveBeenCalledOnce()
+    expect(device.clearSessionData).toHaveBeenCalledOnce()
   })
 })
 

@@ -106,7 +106,8 @@ export async function signOut(): Promise<void> {
 
 /**
  * Borra las fotos, la cuenta y TODOS sus datos (RPC con privilegios del
- * servidor; las tablas hijas caen por ON DELETE CASCADE) y cierra la sesión local.
+ * servidor; las tablas hijas caen por ON DELETE CASCADE), limpia el dispositivo
+ * y cierra la sesión local.
  */
 export async function deleteAccount(): Promise<void> {
   const uid = (await getSession())?.user.id
@@ -129,7 +130,11 @@ export async function deleteAccount(): Promise<void> {
         : 'No pudimos eliminar tu cuenta. Inténtalo de nuevo.',
     )
   }
+  // Después del RPC: si la cuenta no se borró, sus avisos y borradores se quedan.
+  // La fila de push_subscriptions ya cayó en cascada; esto cancela la del navegador.
+  await removeDevicePush()
   await supabase.auth.signOut().catch(() => {})
+  clearSessionData()
 }
 
 export async function getSession(): Promise<Session | null> {
