@@ -100,7 +100,7 @@ function GoalCoverPicker({
   const inputRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState<CoverStatus>('idle')
   const [error, setError] = useState<string | null>(null)
-  const url = useCoverUrl(goal.coverPath)
+  const [url, dropUrl] = useCoverUrl(goal.coverPath)
   const busy = status !== 'idle'
   const busyLabel = coverBusyLabel(status)
 
@@ -137,7 +137,7 @@ function GoalCoverPicker({
       </span>
       {goal.coverPath && (
         <div className="goal-cover-preview" aria-hidden="true">
-          {url && <img src={url} alt="" />}
+          {url && <img src={url} alt="" onError={dropUrl} />}
         </div>
       )}
       <input

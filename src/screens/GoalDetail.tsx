@@ -452,7 +452,7 @@ export function GoalDetail() {
   // Momento focal: la meta quedó lograda. El velo se va solo (won-out).
   const [won, setWon] = useState<string | null>(null)
   // Portada: URL firmada (1 h, cacheada en memoria); null sin foto o mientras carga.
-  const coverUrl = useCoverUrl(goal?.coverPath ?? null)
+  const [coverUrl, dropCover] = useCoverUrl(goal?.coverPath ?? null)
   // Etapa recién cumplida: se enciende 700 ms y se apaga.
   const [justDoneId, setJustDoneId] = useState<string | null>(null)
   const flashTimer = useRef<number | null>(null)
@@ -885,7 +885,7 @@ export function GoalDetail() {
         className={`fc-hero goal-hero${coverUrl ? ' fc-cover' : ''}`}
         style={heroStyle(goal, coverUrl)}
       >
-        {coverUrl && <GoalCover url={coverUrl} />}
+        {coverUrl && <GoalCover url={coverUrl} onError={dropCover} />}
         <div className="goal-hero__bar">
           <BackButton label="Atrás" onClick={goBack} />
           <button className="goal-hero__edit" onClick={() => setEditing(true)}>
