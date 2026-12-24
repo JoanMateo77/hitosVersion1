@@ -340,6 +340,18 @@ describe('con la red colgada', () => {
     expect(isOutdatedDraft(draft()!, (await listNotesNow())[0])).toBe(false)
   })
 
+  it('tras perderse una respuesta, seguir escribiendo no lleva a elegir entre dos textos', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    db.fail(OFFLINE)
+    await type(sheet, 'uno')
+    applied('uno')
+    await type(sheet, 'uno dos')
+    await type(sheet, 'uno dos tres')
+
+    db.fail(null)
+    expect(isOutdatedDraft(draft()!, (await listNotesNow())[0])).toBe(false)
+  })
+
   it('el guardado de una hoja ya cerrada no borra lo escrito al reabrir la nota', async () => {
     const note = await seedNote('viejo')
     const sheet = open({ note })

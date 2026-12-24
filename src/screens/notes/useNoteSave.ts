@@ -4,7 +4,7 @@ import { useToast } from '@/app/toast'
 import type { Note, NoteItem } from '@/lib/types'
 import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
 import { isBlankNote, sameNoteText } from '@/domain/notes'
-import { clearNoteDraft, findNoteDraft, listNoteDrafts, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { clearNoteDraft, findNoteDraft, listNoteDrafts, MAX_SENT, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 import { isSendingNote, linkNoteLine, openNoteLine } from '@/lib/noteSaves'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
@@ -34,7 +34,7 @@ function cleanContent(text: Written) {
 /** ¿La nota cambió desde que se escribió el borrador? Retomarlo solo pisaría ese cambio. */
 export function isOutdatedDraft(draft: NoteDraft, note: Note): boolean {
   if (draft.baseUpdatedAt === note.updatedAt || sameNoteText(note, cleanContent(draft))) return false
-  return !(draft.sent && sameNoteText(note, draft.sent))
+  return !draft.sent?.some((sent) => sameNoteText(note, sent))
 }
 
 /**
@@ -99,7 +99,6 @@ export function useNoteSave({
   const ownsDraft = useRef(recovered)
   /** false: el navegador no dejó escribir el último borrador. */
   const draftStored = useRef(true)
-  const onWire = useRef<NoteDraft['sent']>(undefined)
 
   /** Dónde puede estar el borrador: el de la nota y, si nació aquí, el de "nota nueva". */
   function draftSlots() {
@@ -132,11 +131,12 @@ export function useNoteSave({
   function draftOf(text: Written): NoteDraft {
     const base = line.saved
     const goalId = base ? base.goalId : newGoalId
-    return { userId, noteId: base?.id ?? null, goalId, draftId, baseUpdatedAt: base?.updatedAt, sent: onWire.current, ...text }
+    return { userId, noteId: base?.id ?? null, goalId, draftId, baseUpdatedAt: base?.updatedAt, ...text }
   }
 
   function writeDraft(text: Written) {
-    const draft = draftOf(text)
+    // El texto cambia; lo que ya se envió sin respuesta se sigue recordando.
+    const draft = { ...draftOf(text), sent: readDraft()?.sent }
     draftStored.current = saveNoteDraft(draft)
     if (!draftStored.current) return
     ownsDraft.current = true
@@ -184,14 +184,12 @@ export function useNoteSave({
       }
       if (before !== null && keepBlank && blank && createdHere) return before
       setStatus('saving')
-      onWire.current = content
       const pending = readDraft()
-      if (pending) saveNoteDraft({ ...pending, sent: content })
+      if (pending) saveNoteDraft({ ...pending, sent: [...(pending.sent ?? []), content].slice(-MAX_SENT) })
       const id = draftId && UUID.test(draftId) ? draftId : undefined
       const result = before === null
         ? await createNote(userId, { ...content, id, goalId: newGoalId })
         : await updateNote(before.id, content)
-      onWire.current = undefined
       remember(result)
       setStatus('saved')
       settleDraft(result, before)
@@ -200,7 +198,6 @@ export function useNoteSave({
     line.queue = run
       .catch(() => undefined)
       .finally(() => {
-        onWire.current = undefined
         line.pending--
       })
     return run

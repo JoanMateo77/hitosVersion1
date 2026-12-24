@@ -10,6 +10,11 @@ let draftSeq = 0
 /** Un uuid sirve además de id de la nota nueva; sin contexto seguro no hay randomUUID. */
 export const newDraftId = () => crypto.randomUUID?.() ?? `${Date.now()}-${++draftSeq}`
 
+type SentText = Pick<Note, 'title' | 'body' | 'items'>
+
+/** Tope de envíos sin confirmar que recuerda un borrador. */
+export const MAX_SENT = 10
+
 /** Lo escrito en una nota y aún sin confirmar (noteId null = nota nueva). */
 export interface NoteDraft {
   /** Cuenta que lo escribió; null = formato anterior, aún sin asignar. */
@@ -23,8 +28,8 @@ export interface NoteDraft {
   draftId?: string
   /** updatedAt de la nota sobre la que se escribió; sin él no se sabe si cambió después. */
   baseUpdatedAt?: string
-  /** Lo último enviado y sin confirmar: si la nota dice esto, el cambio es propio. */
-  sent?: Pick<Note, 'title' | 'body' | 'items'>
+  /** Lo enviado y sin confirmar: si la nota dice alguno de estos, el cambio es propio. */
+  sent?: SentText[]
 }
 
 export function serializeNoteDraft(draft: NoteDraft): string {
@@ -39,11 +44,11 @@ function isItem(value: unknown): value is NoteItem {
 
 const isNullableString = (v: unknown): v is string | null => v === null || typeof v === 'string'
 
-function readSent(value: unknown): NoteDraft['sent'] {
-  if (value == null || typeof value !== 'object') return undefined
+function readSent(value: unknown): SentText | null {
+  if (value == null || typeof value !== 'object') return null
   const s = value as Record<string, unknown>
-  if (!isNullableString(s.title) || typeof s.body !== 'string') return undefined
-  if (s.items !== null && !Array.isArray(s.items)) return undefined
+  if (!isNullableString(s.title) || typeof s.body !== 'string') return null
+  if (s.items !== null && !Array.isArray(s.items)) return null
   return { title: s.title, body: s.body, items: Array.isArray(s.items) ? s.items.filter(isItem) : null }
 }
 
@@ -63,7 +68,7 @@ function readDraft(value: unknown): NoteDraft | null {
     items: Array.isArray(d.items) ? d.items.filter(isItem) : null,
     draftId: typeof d.draftId === 'string' ? d.draftId : undefined,
     baseUpdatedAt: typeof d.baseUpdatedAt === 'string' ? d.baseUpdatedAt : undefined,
-    sent: readSent(d.sent),
+    sent: Array.isArray(d.sent) ? d.sent.map(readSent).filter((s) => s !== null) : undefined,
   }
 }
 
