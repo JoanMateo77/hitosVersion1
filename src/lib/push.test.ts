@@ -5,10 +5,12 @@ import { OFFLINE } from '@/test/fakeDb'
 const db = await vi.hoisted(async () => (await import('@/test/fakeDb')).createFakeDb())
 /** Lo que el servidor aún guardaba al cerrar la sesión: después ya no se puede borrar (RLS). */
 const atSignOut = vi.hoisted(() => ({ rows: -1 }))
+const signedIn = vi.hoisted(() => ({ value: true }))
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     ...db.client,
     auth: {
+      getSession: async () => ({ data: { session: signedIn.value ? { user: {} } : null }, error: null }),
       signOut: async () => {
         atSignOut.rows = db.rows('push_subscriptions').length
         return { error: null }
@@ -25,6 +27,17 @@ const { signOut } = await import('@/services/auth')
 function fakeBrowser(permission: 'granted' | 'denied' = 'granted') {
   let current: object | null = null
   let created = 0
+  let queue: Promise<unknown> = Promise.resolve()
+  /** Web Locks: happy-dom no lo trae. */
+  const locks = {
+    request: (_name: string, task: () => Promise<unknown>) => {
+      const run = queue.then(task)
+      queue = run.catch(() => {})
+      return run
+    },
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+  let unsubscribeFails = false
   /** Cada alta estrena dirección, como en el navegador real. */
   function subscription() {
     const endpoint = ++created === 1 ? 'https://push.example/device' : `https://push.example/device-${created}`
@@ -32,6 +45,7 @@ function fakeBrowser(permission: 'granted' | 'denied' = 'granted') {
       endpoint,
       toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }),
       unsubscribe: async () => {
+        if (unsubscribeFails) throw new Error('AbortError')
         current = null
         return true
       },
@@ -48,12 +62,13 @@ function fakeBrowser(permission: 'granted' | 'denied' = 'granted') {
     configurable: true,
     value: { ready: Promise.resolve({ pushManager, getNotifications: async () => [shown] }) },
   })
-  return { shown, subscribed: () => current !== null }
+  return { shown, subscribed: () => current !== null, breakUnsubscribe: () => (unsubscribeFails = true) }
 }
 
 const saved = () => db.rows('push_subscriptions')
 
 beforeEach(() => {
+  signedIn.value = true
   db.reset()
   fakeBrowser()
 })
@@ -115,6 +130,49 @@ describe('recordatorios push', () => {
     await leftByAnotherAccount()
     db.fail(OFFLINE)
     expect(await getPushState()).toBe('on')
+  })
+
+  it('confirmado que la suscripción es de otra cuenta, la cancela en el navegador', async () => {
+    const browser = fakeBrowser()
+    await leftByAnotherAccount()
+    expect(await getPushState()).toBe('off')
+    expect(browser.subscribed()).toBe(false)
+  })
+
+  it('si el navegador no deja cancelarla, figura apagada igual', async () => {
+    const browser = fakeBrowser()
+    await leftByAnotherAccount()
+    browser.breakUnsubscribe()
+    expect(await getPushState()).toBe('off')
+  })
+
+  it.each([
+    ['sin respuesta del servidor', () => db.fail(OFFLINE)],
+    ['con error del servidor', () => db.fail({ code: '500', message: 'boom' })],
+    ['sin sesión con la que preguntar', () => void (signedIn.value = false)],
+  ])('%s no cancela la suscripción', async (_name, breakCheck) => {
+    const browser = fakeBrowser()
+    await leftByAnotherAccount()
+    breakCheck()
+    await getPushState()
+    expect(browser.subscribed()).toBe(true)
+  })
+
+  it('consultar el estado mientras se activa no cancela la activación', async () => {
+    const browser = fakeBrowser()
+    const release = db.hold()
+    const activation = enablePush('user-a')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(browser.subscribed()).toBe(true)
+    // La consulta responde antes que el guardado, que es cuando la fila aún no existe.
+    const answer = db.hold()
+    answer()
+    const state = getPushState()
+    await new Promise((resolve) => setTimeout(resolve))
+    release()
+    await activation
+    expect(await state).toBe('on')
+    expect(browser.subscribed()).toBe(true)
   })
 
   it('activar con la suscripción de otra cuenta la cambia por una nueva', async () => {

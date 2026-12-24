@@ -34,6 +34,15 @@ export async function getPushState(): Promise<'on' | 'off' | 'blocked' | 'unsupp
   if (!pushSupported()) return 'unsupported'
   if (Notification.permission === 'denied') return 'blocked'
   const reg = await navigator.serviceWorker.ready
+  return withSubscriptionLock(() => checkSubscription(reg))
+}
+
+/** Activar suscribe el navegador antes de guardar la fila: comprobar en medio la daría por ajena. */
+function withSubscriptionLock<T>(task: () => Promise<T>): Promise<T> {
+  return navigator.locks ? (navigator.locks.request('logralo.push', task) as Promise<T>) : task()
+}
+
+async function checkSubscription(reg: ServiceWorkerRegistration): Promise<'on' | 'off'> {
   const sub = await reg.pushManager.getSubscription()
   if (!sub) return 'off'
   // RLS solo devuelve filas propias: sin fila, estos avisos no son de esta cuenta. Sin respuesta no se sabe.
@@ -42,7 +51,12 @@ export async function getPushState(): Promise<'on' | 'off' | 'blocked' | 'unsupp
     .select('endpoint')
     .eq('endpoint', sub.endpoint)
     .maybeSingle()
-  return !error && !data ? 'off' : 'on'
+  if (error || data) return 'on'
+  // Sin sesión la consulta va como anónimo y tampoco trae filas: eso no confirma que sean ajenos.
+  const { data: auth } = await supabase.auth.getSession()
+  if (!auth.session) return 'on'
+  await sub.unsubscribe().catch(() => false)
+  return 'off'
 }
 
 /** Pide permiso, suscribe el navegador y guarda la suscripción. */
@@ -51,8 +65,12 @@ export async function enablePush(userId: string): Promise<void> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new UserMessageError('Permiso de notificaciones rechazado.')
   const reg = await navigator.serviceWorker.ready
+  await withSubscriptionLock(() => subscribeDevice(reg, userId, PUBLIC_KEY))
+}
+
+async function subscribeDevice(reg: ServiceWorkerRegistration, userId: string, publicKey: string): Promise<void> {
   const subscribe = () =>
-    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(PUBLIC_KEY) })
+    reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) })
   const existing = await reg.pushManager.getSubscription()
   let sub = existing ?? (await subscribe())
   let saved = false
