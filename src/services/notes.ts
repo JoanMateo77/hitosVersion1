@@ -85,6 +85,8 @@ export interface NewNoteInput {
   body: string
   items?: NoteItem[] | null
   goalId?: string | null
+  /** Lo que ya se envió para esta alta sin saber si llegó. */
+  sent?: Pick<Note, 'title' | 'body' | 'items'>[]
 }
 
 export async function createNote(userId: string, input: NewNoteInput): Promise<Note> {
@@ -111,7 +113,8 @@ const DUPLICATE_KEY = '23505'
 
 /**
  * Esa alta ya había llegado. Solo se reescribe si nadie editó la nota desde que
- * se creó (created_at y updated_at nacen iguales); si no, va a otra nota.
+ * se creó (created_at y updated_at nacen iguales) o si dice algo enviado desde
+ * aquí; si no, va a otra nota.
  */
 async function repeatCreate(userId: string, id: string, input: NewNoteInput): Promise<Note> {
   const content = { title: input.title ?? null, body: input.body, items: input.items ?? null }
@@ -119,7 +122,8 @@ async function repeatCreate(userId: string, id: string, input: NewNoteInput): Pr
   if (error) throw failure(error)
   const row = data as NoteRow | null
   if (row && sameNoteText(mapNote(row), content)) return mapNote(row)
-  if (row && row.updated_at === row.created_at) {
+  const ours = row && (row.updated_at === row.created_at || input.sent?.some((s) => sameNoteText(mapNote(row), s)))
+  if (ours) {
     const updated = await supabase
       .from('notes')
       .update({ ...content, updated_at: new Date().toISOString() })

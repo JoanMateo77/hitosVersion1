@@ -95,3 +95,26 @@ describe('dar una nota por eliminada', () => {
     await expect(update()).rejects.not.toBeInstanceOf(NoteGoneError)
   })
 })
+
+describe('repetir un alta sobre una repetición que también perdió la respuesta', () => {
+  const id = 'n-dos-veces'
+  const create = (body: string, ...sent: string[]) =>
+    createNote('u', { id, body, sent: sent.map((s) => ({ title: null, body: s, items: null })) })
+  const bodies = () => db.rows('notes').map((n) => n.body)
+
+  beforeEach(async () => {
+    await create('a')
+    await create('ab', 'a')
+  })
+
+  it('si la nota dice algo que envió esta pestaña, la reescribe en vez de duplicarla', async () => {
+    expect((await create('abc', 'a', 'ab')).id).toBe(id)
+    expect(bodies()).toEqual(['abc'])
+  })
+
+  it('aun así no pisa una edición que llega entre la lectura y la escritura', async () => {
+    db.beforeNextUpdate(() => Object.assign(db.rows('notes')[0], { body: 'ajena', updated_at: '2027-01-01T00:00:00Z' }))
+    await create('abc', 'a', 'ab')
+    expect(bodies()).toEqual(['ajena', 'abc'])
+  })
+})

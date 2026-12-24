@@ -193,10 +193,11 @@ export function useNoteSave({
       if (before !== null && keepBlank && blank && createdHere) return before
       setStatus('saving')
       const pending = readDraft()
+      const sent = pending?.sent
       if (pending) saveNoteDraft({ ...pending, sent: [...(pending.sent ?? []), content].slice(-MAX_SENT) })
       const id = draftId && UUID.test(draftId) ? draftId : undefined
       const result = before === null
-        ? await createNote(userId, { ...content, id, goalId: newGoalId })
+        ? await createNote(userId, { ...content, id, goalId: newGoalId, sent })
         : await updateNote(before.id, content)
       line.doubtful = false
       remember(result)

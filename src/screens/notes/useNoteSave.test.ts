@@ -461,3 +461,20 @@ describe('hoja que se abre sobre un alta todavía en camino', () => {
     expect(bodies()).toEqual(['idea larga'])
   })
 })
+
+describe('nota nueva recuperada cuyo alta llegó con un texto anterior', () => {
+  it('envía lo que ya había mandado para reescribir esa nota y no crear otra', async () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    db.seed('notes', {
+      id, user_id: 'user-a', title: null, body: 'ab', items: null,
+      created_at: '2025-12-01T00:00:00Z', updated_at: '2025-12-02T00:00:00Z',
+    })
+    saveNoteDraft({
+      userId: 'user-a', noteId: null, goalId: null, title: '', body: 'abc', items: null, draftId: id,
+      sent: [{ title: null, body: 'ab', items: null }],
+    })
+    open({ written: text('abc'), recovered: true, draftId: id }).unmount()
+    await wait()
+    expect(bodies()).toEqual(['abc'])
+  })
+})
