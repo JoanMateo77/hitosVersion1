@@ -279,6 +279,34 @@ for (const viewport of [
   })
 }
 
+test('on a desktop the week tray uses the full width and its titles stay readable', async ({ browser }) => {
+  for (const width of [768, 1024, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    await openAgenda(page)
+    await page.getByRole('button', { name: 'Semana' }).click()
+    const tray = page.getByRole('region', { name: 'Tareas sin día' })
+    await expect(tray.getByText('Sin día · 5')).toBeVisible()
+    await settle(page)
+    const week = (await page.locator('.cal-week').boundingBox())!
+    expect((await tray.boundingBox())!.width).toBeCloseTo(week.width, 0)
+    for (const title of await tray.locator('.wk-row__title').all()) {
+      expect((await title.boundingBox())!.height).toBeLessThan(50) // dos líneas como mucho
+    }
+    await page.screenshot({ path: test.info().outputPath(`bandeja-${width}.png`) })
+    await page.close()
+  }
+})
+
+test('the month view knows the tasks of the current week', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  await openAgenda(page)
+  await page.getByRole('button', { name: 'Agregar a la agenda' }).click()
+  const sheet = page.getByRole('dialog', { name: '¿Qué agregas?' })
+  await expect(sheet.getByText(/^Para el [a-z]/)).toBeVisible()
+  await expect(sheet.getByRole('region', { name: 'De esta semana' }).getByRole('button', { name: /Enviar informe trimestral/ })).toBeVisible()
+  await page.close()
+})
+
 test('an empty week tray still lets you note a task', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   const posts = taskWrites(page, 'POST')

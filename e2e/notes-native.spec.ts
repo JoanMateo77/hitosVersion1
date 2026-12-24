@@ -142,3 +142,24 @@ test('going back to a list returns to where it was', async ({ browser }) => {
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before - 5)
   await page.close()
 })
+
+test('a list without a title starts at its first item, with no empty row above', async ({ browser }) => {
+  const page = await open(browser)
+  await page.getByRole('button', { name: 'Nueva lista' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.type('Comprar cinta')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Medir la mesa')
+  await page.getByRole('button', { name: 'Listo' }).click()
+  const card = page.locator('.note-card', { hasText: 'Comprar cinta' })
+  await expect(card.locator('.note-card__count')).toHaveText('0/2')
+  const count = (await card.locator('.note-card__count').boundingBox())!
+  const first = (await card.locator('.note-card__text').first().boundingBox())!
+  expect(Math.abs(count.y + count.height / 2 - (first.y + first.height / 2))).toBeLessThan(3)
+  expect(first.x + first.width).toBeLessThanOrEqual(count.x)
+
+  // El hueco que queda junto al contador sigue abriendo la nota.
+  await card.click({ position: { x: 200, y: 26 } })
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.close()
+})

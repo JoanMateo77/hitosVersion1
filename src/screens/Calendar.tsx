@@ -97,6 +97,7 @@ import {
   formatMonthYear,
   formatTime12,
   formatWeekday,
+  formatWeekdayInline,
   formatWeekRange,
   isToday,
   startOfWeek,
@@ -1800,11 +1801,11 @@ function ReorganizeSheet({
   }
 
   return (
-    <Sheet onClose={onClose} label={`Reorganizar el ${formatWeekday(day)}`} guard={guard}>
+    <Sheet onClose={onClose} label={`Reorganizar el ${formatWeekdayInline(day)}`} guard={guard}>
       {(close, forceClose) => (
         <>
           <div className="row row--between">
-            <h2 style={{ fontSize: 'var(--fs-lg)' }}>Reorganizar el {formatWeekday(day)}</h2>
+            <h2 style={{ fontSize: 'var(--fs-lg)' }}>Reorganizar el {formatWeekdayInline(day)}</h2>
             <button type="button" className="iconbtn iconbtn--sm" onClick={close} aria-label="Cerrar">
               <IconClose />
             </button>
@@ -1942,7 +1943,7 @@ function PlanSessionSheet({
             </button>
           </div>
           <p className="small muted" style={{ margin: 0 }}>
-            Se agrega para el {formatWeekday(date)}, además de tu compromiso.
+            Se agrega para el {formatWeekdayInline(date)}, además de tu compromiso.
           </p>
           <div className="stack stack--sm">
             {goals.map((g) => (
