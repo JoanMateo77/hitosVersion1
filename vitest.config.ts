@@ -2,7 +2,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 // Config propia de los tests (no carga los plugins de la app, p. ej. PWA).
-// La lógica de dominio es pura, así que corre en entorno Node sin DOM ni red.
+// Corre en Node sin red; los tests que necesitan DOM lo piden con `// @vitest-environment happy-dom`.
 export default defineConfig({
   resolve: {
     alias: {
@@ -12,5 +12,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Sin umbral: la cifra informa, no bloquea. `include` cuenta también lo que ningún test importa.
+    coverage: {
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.ts', 'src/test/**', 'src/**/*.d.ts'],
+      reporter: ['text', 'text-summary'],
+    },
   },
 })
