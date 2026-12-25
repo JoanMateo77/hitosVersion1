@@ -250,3 +250,43 @@ test('a message the coach did not receive goes back to the box', async ({ browse
   await expect(box).toHaveValue('Esta semana no pude entrenar')
   await page.close()
 })
+
+for (const { path, name } of [
+  { path: '/', name: 'Today' },
+  { path: '/calendario', name: 'the agenda' },
+  { path: '/progreso', name: 'Progress' },
+  { path: `/metas/${GOAL_IDS.finanzas}`, name: 'the goal detail' },
+]) {
+  test(`habits that did not load are reported on ${name} and can be retried`, async ({ browser }) => {
+    const page = await open(browser, path)
+    // La primera carga pudo empezar antes de instalar el fallo: se recarga con él puesto.
+    const restore = await failing(page, 'habits', 'GET')
+    await page.reload()
+    const notice = page.getByRole('alert').filter({ hasText: 'No pudimos cargar tus hábitos' })
+    await expect(notice).toBeVisible()
+    restore()
+    await notice.getByRole('button', { name: 'Reintentar' }).click()
+    await expect(notice).toHaveCount(0)
+    await page.close()
+  })
+}
+
+test('what is past its time sits apart from what is left for today', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await page.clock.setFixedTime(new Date(`${dayOffset(0)}T17:00:00`))
+  await installMocks(page, buildFixtures({ onboarded: true }), newLog())
+  await page.addInitScript(
+    ({ key, session }) => {
+      localStorage.setItem(key, JSON.stringify(session))
+      sessionStorage.setItem('logralo.backfill-v1', '1')
+    },
+    { key: SESSION_STORAGE_KEY, session: mockSession() },
+  )
+  await page.goto('/')
+  const before = page.getByRole('region', { name: 'Pendiente de antes' })
+  await expect(before.locator('.today-item').first()).toBeVisible()
+  // Solo la lista de pendientes: lo hecho en la mañana sigue plegado debajo.
+  await expect(page.locator('[data-drop="today"]').getByText(/\d am\b/)).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('pendiente-de-antes-390.png'), fullPage: true })
+  await page.close()
+})

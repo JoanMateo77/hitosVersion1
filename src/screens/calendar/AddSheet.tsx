@@ -1,5 +1,5 @@
 import type { Task } from '@/lib/types'
-import { formatWeekday } from '@/lib/date'
+import { formatWeekdayInline } from '@/lib/date'
 import { WeekSuggestions } from '@/screens/calendar/WeekSuggestions'
 import { IconCalendar, IconCheck, IconClose, IconPlay } from '@/components/icons'
 import { Sheet } from '@/components/Sheet'
@@ -38,7 +38,7 @@ export function AddSheet({
             </button>
           </div>
           <p className="small muted" style={{ margin: 0 }}>
-            Para el {formatWeekday(date)}.
+            Para el {formatWeekdayInline(date)}.
           </p>
           {onPickTask && <WeekSuggestions tasks={weekTasks} onPick={onPickTask} />}
           <div className="stack stack--sm">

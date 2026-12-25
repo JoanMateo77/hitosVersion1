@@ -95,14 +95,20 @@ export interface WeekTasks {
 
 /** Todo lo de una semana: lo que tiene día en ella y lo anotado para ella sin día. */
 export async function listTasksForWeek(userId: string, weekStart: string): Promise<WeekTasks> {
+  return listTasksForAgenda(userId, weekStart, addDays(weekStart, 6))
+}
+
+/** Lo que pinta la agenda: las tareas con día del rango y las sin día de todas sus semanas. */
+export async function listTasksForAgenda(userId: string, fromISO: string, toISO: string): Promise<WeekTasks> {
   const [dated, undated] = await Promise.all([
-    listTasksInRange(userId, weekStart, addDays(weekStart, 6)),
+    listTasksInRange(userId, fromISO, toISO),
     supabase
       .from('tasks')
       .select('*')
       .eq('user_id', userId)
       .is('plan_date', null)
-      .eq('week_start', weekStart)
+      .gte('week_start', startOfWeek(fromISO))
+      .lte('week_start', startOfWeek(toISO))
       .order('created_at', { ascending: true }),
   ])
   if (undated.error) {
@@ -110,16 +116,6 @@ export async function listTasksForWeek(userId: string, weekStart: string): Promi
     throw new Error(undated.error.message)
   }
   return { tasks: [...dated, ...(undated.data as TaskRow[]).map(mapTask)], available: true }
-}
-
-/** Lo que pinta la agenda: las tareas con día del rango y las de su primera semana sin día. */
-export async function listTasksForAgenda(userId: string, fromISO: string, toISO: string): Promise<WeekTasks> {
-  const [dated, week] = await Promise.all([
-    listTasksInRange(userId, fromISO, toISO),
-    listTasksForWeek(userId, startOfWeek(fromISO)),
-  ])
-  const ids = new Set(dated.map((t) => t.id))
-  return { tasks: [...dated, ...week.tasks.filter((t) => !t.planDate && !ids.has(t.id))], available: week.available }
 }
 
 export interface NewTask {

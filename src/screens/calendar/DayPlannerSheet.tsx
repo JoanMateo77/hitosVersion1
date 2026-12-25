@@ -4,7 +4,7 @@ import { addedTag, appliedLabel, applyLabel, cardNotes, draftSections, limitLabe
 import { DAY_MESSAGE_MAX, type WeekTaskContext } from '@/domain/dayPlanAi'
 import type { DayOpExecutors } from '@/domain/dayOps'
 import { useDayPlanner, type DayPlanner } from '@/hooks/useDayPlanner'
-import { formatDuration, formatTime12, formatWeekday } from '@/lib/date'
+import { formatDuration, formatTime12, formatWeekdayInline } from '@/lib/date'
 import { Sheet } from '@/components/Sheet'
 import { CoachComposer, CoachOrb } from '@/components/coach/CoachChatView'
 import { IconChevronRight, IconClose } from '@/components/icons'
@@ -67,8 +67,7 @@ export function DayPlannerSheet({
     setConfirmExit(to)
     return false
   }
-  const weekday = formatWeekday(day)
-  const title = `Organizar el ${weekday.charAt(0).toLowerCase()}${weekday.slice(1)}`
+  const title = `Organizar el ${formatWeekdayInline(day)}`
 
   return (
     <Sheet

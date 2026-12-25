@@ -198,6 +198,9 @@ export function setHabitArchived(habitId: string, archived: boolean): Promise<Ha
   return patchHabit(habitId, { archived_at: archived ? new Date().toISOString() : null })
 }
 
+/** Filas por página: el tope por defecto de Supabase, que corta sin avisar. */
+const PAGE_SIZE = 1000
+
 /** Checks del usuario en un rango de fechas (para rachas y vista semanal). */
 export async function listHabitChecksInRange(
   userId: string,
@@ -206,14 +209,22 @@ export async function listHabitChecksInRange(
 ): Promise<HabitCheck[]> {
   // `select *` en vez de columnas explícitas: si la migración 0013 (slot) no
   // corrió aún, la consulta no falla y el mapeo asume slot 0 (igual que antes).
-  const { data, error } = await supabase
-    .from('habit_checks')
-    .select('*')
-    .eq('user_id', userId)
-    .gte('date', fromISO)
-    .lte('date', toISO)
-  if (error) throw new Error(error.message)
-  return (data as HabitCheckRow[]).map(mapHabitCheck)
+  const checks: HabitCheck[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('habit_checks')
+      .select('*')
+      .eq('user_id', userId)
+      .gte('date', fromISO)
+      .lte('date', toISO)
+      .order('date', { ascending: false })
+      .order('id')
+      .range(from, from + PAGE_SIZE - 1)
+    if (error) throw new Error(error.message)
+    const rows = data as HabitCheckRow[]
+    checks.push(...rows.map(mapHabitCheck))
+    if (rows.length < PAGE_SIZE) return checks
+  }
 }
 
 /**
@@ -369,4 +380,41 @@ export async function setHabitSkipped(
   if (isMissingTable(error)) throw missingColumnError()
   if (skipped && error.code === '23505') return
   throw new Error(error.message)
+}
+
+/** Días de historia para calcular rachas: la misma en toda la app, o cada pantalla daría una racha distinta. */
+export const HABIT_HISTORY_DAYS = 365
+
+export interface HabitSnapshot {
+  habits: Habit[]
+  checks: HabitCheck[]
+  skips: HabitSkip[]
+}
+
+/** Los hábitos con sus marcas y saltos de un rango. Falla entero: con una parte, la racha saldría mal. */
+export async function loadHabits(
+  userId: string,
+  fromISO: string,
+  toISO: string,
+  skipsToISO: string = toISO,
+): Promise<HabitSnapshot> {
+  const [habits, checks, skips] = await Promise.all([
+    listHabits(userId),
+    listHabitChecksInRange(userId, fromISO, toISO),
+    listHabitSkipsInRange(userId, fromISO, skipsToISO),
+  ])
+  return { habits, checks, skips }
+}
+
+/** Lo mismo con las horas cambiadas de un día ("Reorganizar el día"), para Hoy y la Agenda. */
+export async function loadHabitAgenda(
+  userId: string,
+  fromISO: string,
+  toISO: string,
+): Promise<HabitSnapshot & { overrides: HabitDayOverride[] }> {
+  const [snapshot, overrides] = await Promise.all([
+    loadHabits(userId, fromISO, toISO),
+    listHabitOverridesInRange(userId, fromISO, toISO),
+  ])
+  return { ...snapshot, overrides }
 }
