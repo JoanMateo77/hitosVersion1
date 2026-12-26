@@ -46,6 +46,23 @@ async function failing(page: Page, table: string, method: string) {
   }
 }
 
+/** Deja en curso una sesión de hoy. Según el día, los datos la traen ya cumplida: se borra su cierre. */
+function runToday(t: Tables, id: string, over: Record<string, unknown> = {}) {
+  const s = t.sessions.find((x) => x.session_date === dayOffset(0))!
+  Object.assign(s, {
+    id,
+    status: 'running',
+    target_kind: 'time',
+    target_value: 25,
+    unit: null,
+    started_at: new Date(Date.now() - 60_000).toISOString(),
+    ended_at: null,
+    actual_value: null,
+    accomplishment: null,
+    ...over,
+  })
+}
+
 const toast = (page: Page) => page.locator('.toast')
 
 test('a session you could not do says so and can be undone', async ({ browser }) => {
@@ -193,12 +210,7 @@ test('the next lesson starts at the top', async ({ browser }) => {
 })
 
 test('"Terminé" by mistake can go back to the running session', async ({ browser }) => {
-  const page = await open(browser, '/', (t) => {
-    const s = t.sessions.find((x) => x.session_date === dayOffset(0) && x.target_kind === 'time')!
-    s.status = 'running'
-    s.started_at = new Date(Date.now() - 60_000).toISOString()
-    s.id = '00000000-0000-4000-8000-00000000abcd'
-  })
+  const page = await open(browser, '/', (t) => runToday(t, '00000000-0000-4000-8000-00000000abcd'))
   await page.goto('/sesion/00000000-0000-4000-8000-00000000abcd')
   await page.getByRole('button', { name: 'Terminé' }).click()
   await page.getByRole('button', { name: 'Seguir con la sesión' }).click()
@@ -208,10 +220,7 @@ test('"Terminé" by mistake can go back to the running session', async ({ browse
 
 test('the count of a session survives leaving it', async ({ browser }) => {
   const id = '00000000-0000-4000-8000-00000000abce'
-  const page = await open(browser, '/', (t) => {
-    const s = t.sessions.find((x) => x.session_date === dayOffset(0))!
-    Object.assign(s, { id, status: 'running', target_kind: 'count', target_value: 5, unit: 'páginas', actual_value: null, started_at: new Date().toISOString() })
-  })
+  const page = await open(browser, '/', (t) => runToday(t, id, { target_kind: 'count', target_value: 5, unit: 'páginas' }))
   await page.goto(`/sesion/${id}`)
   const plus = page.getByRole('button', { name: 'Sumar uno' })
   await plus.click()
@@ -226,10 +235,7 @@ test('the count of a session survives leaving it', async ({ browser }) => {
 
 test('a failed close keeps the session on screen', async ({ browser }) => {
   const id = '00000000-0000-4000-8000-00000000abcf'
-  const page = await open(browser, '/', (t) => {
-    const s = t.sessions.find((x) => x.session_date === dayOffset(0) && x.target_kind === 'time')!
-    Object.assign(s, { id, status: 'running', started_at: new Date(Date.now() - 60_000).toISOString() })
-  })
+  const page = await open(browser, '/', (t) => runToday(t, id))
   await page.goto(`/sesion/${id}`)
   await page.getByRole('button', { name: 'Terminé' }).click()
   await failing(page, 'sessions', 'PATCH')
