@@ -1,7 +1,7 @@
 import type { DayState } from '@/domain/sessions'
 import { frameCaption } from '@/domain/today'
 import { WEEKDAY_SHORT } from '@/domain/weekdays'
-import { addDays, dayOfMonth, formatWeekday, startOfWeek } from '@/lib/date'
+import { addDays, dayOfMonth, formatWeekdayInline, startOfWeek } from '@/lib/date'
 import { IconCheck, IconFlame, IconMinus } from '@/components/icons'
 
 /** Máximo de segmentos de una barra: más allá se dibuja una barra proporcional. */
@@ -99,8 +99,7 @@ export function TodayStats({
 
 function weekDayLabel(date: string, index: number, isToday: boolean, stateText: string): string {
   if (isToday) return `${WEEKDAY_SHORT[index]} ${date.slice(8)}: hoy, ${stateText}`
-  const dayName = formatWeekday(date)
-  return `Ver ${dayName.charAt(0).toLowerCase()}${dayName.slice(1)} en la agenda: ${stateText}`
+  return `Ver ${formatWeekdayInline(date)} en la agenda: ${stateText}`
 }
 
 interface WeekStripProps {

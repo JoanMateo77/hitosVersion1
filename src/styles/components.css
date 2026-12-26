@@ -3725,6 +3725,13 @@ button.ag-row:active,
     gap: var(--s4);
     align-items: start;
   }
+  .cal-week > .wk-plan-ai,
+  .cal-week > .wk-tray {
+    grid-column: 1 / -1;
+  }
+  .cal-week > .wk-plan-ai {
+    justify-self: start;
+  }
   .cal-week .wk-day {
     border: 1px solid var(--border-soft);
     border-radius: var(--radius-lg);
