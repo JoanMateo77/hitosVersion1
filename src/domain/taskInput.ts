@@ -1,4 +1,4 @@
-import { addDays, formatWeekday, parseISO, startOfWeek } from '@/lib/date'
+import { addDays, formatWeekdayInline, parseISO, startOfWeek } from '@/lib/date'
 import { formatDuration } from '@/domain/timeFormat'
 
 /**
@@ -138,7 +138,7 @@ export function captureTarget(day: string, today: string): CaptureTarget {
       week: thisWeek ? 'Esta semana' : 'Esa semana',
     },
     phrase: {
-      day: day === today ? 'para hoy' : `para el ${formatWeekday(day).toLowerCase()}`,
+      day: day === today ? 'para hoy' : `para el ${formatWeekdayInline(day)}`,
       week: thisWeek ? 'para esta semana' : 'para esa semana',
     },
     weekStart,

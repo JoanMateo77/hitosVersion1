@@ -46,6 +46,23 @@ async function failing(page: Page, table: string, method: string) {
   }
 }
 
+/** Deja en curso una sesión de hoy. Según el día, los datos la traen ya cumplida: se borra su cierre. */
+function runToday(t: Tables, id: string, over: Record<string, unknown> = {}) {
+  const s = t.sessions.find((x) => x.session_date === dayOffset(0))!
+  Object.assign(s, {
+    id,
+    status: 'running',
+    target_kind: 'time',
+    target_value: 25,
+    unit: null,
+    started_at: new Date(Date.now() - 60_000).toISOString(),
+    ended_at: null,
+    actual_value: null,
+    accomplishment: null,
+    ...over,
+  })
+}
+
 const toast = (page: Page) => page.locator('.toast')
 
 test('a session you could not do says so and can be undone', async ({ browser }) => {
@@ -193,12 +210,7 @@ test('the next lesson starts at the top', async ({ browser }) => {
 })
 
 test('"Terminé" by mistake can go back to the running session', async ({ browser }) => {
-  const page = await open(browser, '/', (t) => {
-    const s = t.sessions.find((x) => x.session_date === dayOffset(0) && x.target_kind === 'time')!
-    s.status = 'running'
-    s.started_at = new Date(Date.now() - 60_000).toISOString()
-    s.id = '00000000-0000-4000-8000-00000000abcd'
-  })
+  const page = await open(browser, '/', (t) => runToday(t, '00000000-0000-4000-8000-00000000abcd'))
   await page.goto('/sesion/00000000-0000-4000-8000-00000000abcd')
   await page.getByRole('button', { name: 'Terminé' }).click()
   await page.getByRole('button', { name: 'Seguir con la sesión' }).click()
@@ -208,10 +220,7 @@ test('"Terminé" by mistake can go back to the running session', async ({ browse
 
 test('the count of a session survives leaving it', async ({ browser }) => {
   const id = '00000000-0000-4000-8000-00000000abce'
-  const page = await open(browser, '/', (t) => {
-    const s = t.sessions.find((x) => x.session_date === dayOffset(0))!
-    Object.assign(s, { id, status: 'running', target_kind: 'count', target_value: 5, unit: 'páginas', actual_value: null, started_at: new Date().toISOString() })
-  })
+  const page = await open(browser, '/', (t) => runToday(t, id, { target_kind: 'count', target_value: 5, unit: 'páginas' }))
   await page.goto(`/sesion/${id}`)
   const plus = page.getByRole('button', { name: 'Sumar uno' })
   await plus.click()
@@ -226,10 +235,7 @@ test('the count of a session survives leaving it', async ({ browser }) => {
 
 test('a failed close keeps the session on screen', async ({ browser }) => {
   const id = '00000000-0000-4000-8000-00000000abcf'
-  const page = await open(browser, '/', (t) => {
-    const s = t.sessions.find((x) => x.session_date === dayOffset(0) && x.target_kind === 'time')!
-    Object.assign(s, { id, status: 'running', started_at: new Date(Date.now() - 60_000).toISOString() })
-  })
+  const page = await open(browser, '/', (t) => runToday(t, id))
   await page.goto(`/sesion/${id}`)
   await page.getByRole('button', { name: 'Terminé' }).click()
   await failing(page, 'sessions', 'PATCH')
@@ -248,5 +254,45 @@ test('a message the coach did not receive goes back to the box', async ({ browse
   await box.fill('Esta semana no pude entrenar')
   await box.press('Enter')
   await expect(box).toHaveValue('Esta semana no pude entrenar')
+  await page.close()
+})
+
+for (const { path, name } of [
+  { path: '/', name: 'Today' },
+  { path: '/calendario', name: 'the agenda' },
+  { path: '/progreso', name: 'Progress' },
+  { path: `/metas/${GOAL_IDS.finanzas}`, name: 'the goal detail' },
+]) {
+  test(`habits that did not load are reported on ${name} and can be retried`, async ({ browser }) => {
+    const page = await open(browser, path)
+    // La primera carga pudo empezar antes de instalar el fallo: se recarga con él puesto.
+    const restore = await failing(page, 'habits', 'GET')
+    await page.reload()
+    const notice = page.getByRole('alert').filter({ hasText: 'No pudimos cargar tus hábitos' })
+    await expect(notice).toBeVisible()
+    restore()
+    await notice.getByRole('button', { name: 'Reintentar' }).click()
+    await expect(notice).toHaveCount(0)
+    await page.close()
+  })
+}
+
+test('what is past its time sits apart from what is left for today', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await page.clock.setFixedTime(new Date(`${dayOffset(0)}T17:00:00`))
+  await installMocks(page, buildFixtures({ onboarded: true }), newLog())
+  await page.addInitScript(
+    ({ key, session }) => {
+      localStorage.setItem(key, JSON.stringify(session))
+      sessionStorage.setItem('logralo.backfill-v1', '1')
+    },
+    { key: SESSION_STORAGE_KEY, session: mockSession() },
+  )
+  await page.goto('/')
+  const before = page.getByRole('region', { name: 'Pendiente de antes' })
+  await expect(before.locator('.today-item').first()).toBeVisible()
+  // Solo la lista de pendientes: lo hecho en la mañana sigue plegado debajo.
+  await expect(page.locator('[data-drop="today"]').getByText(/\d am\b/)).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('pendiente-de-antes-390.png'), fullPage: true })
   await page.close()
 })

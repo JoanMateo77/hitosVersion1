@@ -1,12 +1,12 @@
 import type { CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
-import type { Goal, Habit, HabitCheck, HabitSkip, Milestone, Session } from '@/lib/types'
+import type { Goal, Milestone, Session } from '@/lib/types'
 import { listGoals } from '@/services/goals'
 import { listDoneMilestones, milestoneProgressByGoal } from '@/services/milestones'
 import { listScheduleForUser } from '@/services/schedule'
 import { listSessionsInRange } from '@/services/sessions'
-import { listHabitChecksInRange, listHabitSkipsInRange, listHabits } from '@/services/habits'
+import { HABIT_HISTORY_DAYS, loadHabits } from '@/services/habits'
 import { skipSetOf, topHabitStreak } from '@/domain/habits'
 import { getNiche } from '@/domain/niches'
 import { isGoalClosed } from '@/domain/goals'
@@ -27,6 +27,7 @@ import { addDays, formatLongDate, parseISO, startOfWeek, todayISO } from '@/lib/
 import { goalAccent, goalTone } from '@/lib/goalAccent'
 import { useCachedData } from '@/hooks/useCachedData'
 import { Disclosure } from '@/components/Disclosure'
+import { LoadError } from '@/components/LoadError'
 import { LoadingScreen } from '@/components/LoadingScreen'
 import { SkeletonList } from '@/components/Skeleton'
 import { IconCheck, IconChevronLeft, IconFlame, IconMinus, IconProgress } from '@/components/icons'
@@ -64,25 +65,20 @@ export function Progress() {
   const today = todayISO()
   const weekStart = startOfWeek(today)
 
-  const { data, loading, error } = useCachedData(
+  const { data, loading, error, reload } = useCachedData(
     `progress:${userId}`,
     async () => {
-      const [goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, habitSkips, tasks] =
+      const [goals, blocks, sessions, progressByGoal, doneMilestones, habitSnapshot, tasks] =
         await Promise.all([
           listGoals(userId),
           listScheduleForUser(userId),
           listSessionsInRange(userId, addDays(today, -(HISTORY_DAYS - 1)), today),
           milestoneProgressByGoal(userId),
           listDoneMilestones(userId, 10),
-          // Los hábitos también son progreso: degradan a vacío sin romper la pantalla.
-          listHabits(userId).catch(() => [] as Habit[]),
-          listHabitChecksInRange(userId, addDays(today, -(HISTORY_DAYS - 1)), today).catch(
-            () => [] as HabitCheck[],
-          ),
-          listHabitSkipsInRange(userId, addDays(today, -(HISTORY_DAYS - 1)), today).catch(() => [] as HabitSkip[]),
+          loadHabits(userId, addDays(today, -HABIT_HISTORY_DAYS), today).catch(() => null),
           listTasksForStats(userId, `${addDays(weekStart, -7 * (STATS_WEEKS - 1))}T00:00:00`).catch(() => [] as Task[]),
         ])
-      return { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, habitSkips, tasks }
+      return { goals, blocks, sessions, progressByGoal, doneMilestones, habitSnapshot, tasks }
     },
     [userId],
   )
@@ -99,7 +95,7 @@ export function Progress() {
   }
   if (error || !data) return <LoadingScreen error={error ?? 'No se pudo cargar tu progreso.'} />
 
-  const { goals, blocks, sessions, progressByGoal, doneMilestones, habits, habitChecks, habitSkips, tasks } = data
+  const { goals, blocks, sessions, progressByGoal, doneMilestones, habitSnapshot, tasks } = data
   const taskTime = estimateStats(tasks, today)
   const showTaskTime = taskTime.thisWeek.total > 0 || taskTime.weeks.some((w) => w.count > 0) || taskTime.byArea.length > 0
   const goalById = new Map(goals.map((g) => [g.id, g]))
@@ -107,8 +103,13 @@ export function Progress() {
   const doneish = (s: Session) => s.status === 'done' || s.status === 'partial'
 
   // ----- Tus hábitos: semana y racha por hábito (mismo lenguaje visual que Hábitos) -----
-  const activeHabits = habits.filter((h) => h.archivedAt === null)
-  const bestHabitStreak = topHabitStreak(activeHabits, habitChecks, skipSetOf(habitSkips), today)
+  const activeHabits = (habitSnapshot?.habits ?? []).filter((h) => h.archivedAt === null)
+  const bestHabitStreak = topHabitStreak(
+    activeHabits,
+    habitSnapshot?.checks ?? [],
+    skipSetOf(habitSnapshot?.skips ?? []),
+    today,
+  )
 
   // ----- Tu semana -----
   // Solo cuentan los bloques de metas ACTIVAS: las pausadas no aparecen en la
@@ -292,6 +293,7 @@ export function Progress() {
       )}
 
       {/* ----- Tus hábitos ----- */}
+      {habitSnapshot === null && <LoadError message="No pudimos cargar tus hábitos." onRetry={reload} />}
       {activeHabits.length > 0 && (
         <section aria-label="Tus hábitos" className="card card--tight row row--between prog-habits">
           <span className="small">

@@ -251,7 +251,18 @@ describe('LaterSection (más tarde hoy)', () => {
     expect(done).not.toContain('Retomar')
   })
 
-  it('las tareas de ayer se ofrecen para traer o descartar, y ya no está "Nada más por hoy"', () => {
+  it('lo que se pasó de hora va en su propio grupo, antes de lo que falta', () => {
+    const html = later({ pending: [item({ id: 't1', title: 'Falta' }), item({ id: 't2', title: 'Pasada', late: true })] })
+    expect(html.indexOf('aria-label="Pendiente de antes"')).toBeLessThan(html.indexOf('Pasada'))
+    expect(html.indexOf('Pasada')).toBeLessThan(html.indexOf('aria-label="Más tarde hoy"'))
+    expect(html.indexOf('aria-label="Más tarde hoy"')).toBeLessThan(html.indexOf('Falta'))
+  })
+
+  it('sin nada atrasado no aparece el grupo', () => {
+    expect(later({ pending: [item({})] })).not.toContain('Pendiente de antes')
+  })
+
+  it('las tareas de ayer se ofrecen para traer o descartar en "Pendiente de antes"', () => {
     const earlier = [
       { id: 'y1', title: 'Pagar luz', planDate: '2026-12-01' },
       { id: 'y2', title: 'Comprar pan', planDate: '2026-12-01' },
@@ -259,7 +270,7 @@ describe('LaterSection (más tarde hoy)', () => {
     const html = later({ earlier })
     expect(html).toContain('2 tareas de ayer')
     expect(html).toContain('Pagar luz · Comprar pan')
-    expect(html).not.toContain('Nada más por hoy')
+    expect(html.indexOf('2 tareas de ayer')).toBeLessThan(html.indexOf('aria-label="Más tarde hoy"'))
     expect(later({ earlier: [earlier[0]] })).toContain('1 tarea de ayer')
   })
 

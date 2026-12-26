@@ -265,6 +265,45 @@ describe('frameCaption', () => {
 describe('laterTodayItems', () => {
   const today = '2026-09-21'
 
+  describe('lo que ya se pasó de hora', () => {
+    const at = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))
+    const lateIds = (nowMin: number, over: Partial<Parameters<typeof laterTodayItems>[0]>) =>
+      laterTodayItems({ sessions: [], habits: [], habitChecks: [], tasks: [], events: [], today, nowMin, ...over })
+        .filter((i) => i.late)
+        .map((i) => i.id)
+
+    it('un evento se pasa cuando termina, no cuando empieza', () => {
+      const events = [event({ id: 'e1', allDay: false, startTime: '09:00', endTime: '10:00' })]
+      expect(lateIds(at('09:59'), { events })).toEqual([])
+      expect(lateIds(at('10:00'), { events })).toEqual(['e1'])
+    })
+
+    it('sin hora de fin hay media hora de margen', () => {
+      const tasks = [task({ id: 't1', startTime: '09:00', durationMin: null })]
+      expect(lateIds(at('09:29'), { tasks })).toEqual([])
+      expect(lateIds(at('09:30'), { tasks })).toEqual(['t1'])
+    })
+
+    it('una tarea con tiempo estimado espera a que termine', () => {
+      const tasks = [task({ id: 't1', startTime: '09:00', durationMin: 60 })]
+      expect(lateIds(at('09:45'), { tasks })).toEqual([])
+      expect(lateIds(at('10:00'), { tasks })).toEqual(['t1'])
+    })
+
+    it('lo que no tiene hora y lo ya hecho nunca se pasan', () => {
+      const tasks = [task({ id: 't1', startTime: null }), task({ id: 't2', startTime: '09:00', status: 'done' })]
+      expect(lateIds(at('23:00'), { tasks })).toEqual([])
+    })
+
+    it('la repetición que ya pasó no se anuncia como próxima', () => {
+      const habits = [habit({ id: 'h1', times: ['06:25', '18:00'], timesPerDay: 2 })]
+      const subtitle = (nowMin: number) =>
+        laterTodayItems({ sessions: [], habits, habitChecks: [], tasks: [], events: [], today, nowMin })[0].subtitle
+      expect(subtitle(at('06:00'))).toBe('próxima 6:25 am · 0 de 2')
+      expect(subtitle(at('17:00'))).toBe('6:25 am · 0 de 2')
+    })
+  })
+
   it('gives loose tasks and events a color area, never the grey one', () => {
     const items = laterTodayItems({
       sessions: [],

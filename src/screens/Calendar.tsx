@@ -4,11 +4,8 @@ import { useSession } from '@/app/session'
 import type { CalendarEvent, Goal, Habit, HabitCheck, HabitSkip, ScheduleBlock, Session, Task } from '@/lib/types'
 import { listGoals } from '@/services/goals'
 import {
+  loadHabitAgenda,
   clearHabitDayOverride,
-  listHabitChecksInRange,
-  listHabitOverridesInRange,
-  listHabits,
-  listHabitSkipsInRange,
   setHabitCheck,
   setHabitDayTimes,
   type HabitDayOverride,
@@ -97,6 +94,7 @@ import {
   formatMonthYear,
   formatTime12,
   formatWeekday,
+  formatWeekdayInline,
   formatWeekRange,
   isToday,
   startOfWeek,
@@ -341,17 +339,14 @@ export function Calendar() {
         setError(null)
         const known = sessionCache.get<CalSnapshot>(cacheKey)
         if (known) show(known)
-        const [evs, gs, blks, sess, habs, checks, ovr, skips, tks] = await Promise.all([
+        const [evs, gs, blks, sess, habs, tks] = await Promise.all([
           listEventsInRange(userId, from, to),
           listGoals(userId),
           listScheduleForUser(userId),
           listSessionsInRange(userId, from, to),
-          // Hábitos con tolerancia a fallos: la agenda sigue sirviendo sin ellos.
-          listHabits(userId).catch(() => [] as Habit[]),
-          listHabitChecksInRange(userId, from, to).catch(() => [] as HabitCheck[]),
-          listHabitOverridesInRange(userId, from, to).catch(() => [] as HabitDayOverride[]),
-          listHabitSkipsInRange(userId, from, to).catch(() => [] as HabitSkip[]),
-          listTasksForAgenda(userId, from, to).catch(() => ({ tasks: [] as Task[], available: false })),
+          // La agenda sigue sirviendo sin hábitos o sin tareas, pero dice que faltan.
+          loadHabitAgenda(userId, from, to).catch(() => null),
+          listTasksForAgenda(userId, from, to).catch(() => null),
         ])
         if (!active) return
         show({
@@ -359,13 +354,15 @@ export function Calendar() {
           goals: gs,
           blocks: blks,
           sessions: sess,
-          habits: habs,
-          habitChecks: checks,
-          habitOverrides: ovr,
-          habitSkips: skips,
-          tasks: tks.tasks,
-          weekTasksAvailable: tks.available,
+          habits: habs?.habits ?? known?.habits ?? [],
+          habitChecks: habs?.checks ?? known?.habitChecks ?? [],
+          habitOverrides: habs?.overrides ?? known?.habitOverrides ?? [],
+          habitSkips: habs?.skips ?? known?.habitSkips ?? [],
+          tasks: tks?.tasks ?? known?.tasks ?? [],
+          weekTasksAvailable: tks?.available ?? known?.weekTasksAvailable ?? false,
         })
+        const missing = [habs ? '' : 'tus hábitos', tks ? '' : 'tus tareas'].filter(Boolean)
+        if (missing.length > 0) setError(`No pudimos cargar ${missing.join(' ni ')}.`)
       } catch (err) {
         if (active) setError(friendlyError(err, 'No se pudo cargar tu agenda.'))
       }
@@ -1800,11 +1797,11 @@ function ReorganizeSheet({
   }
 
   return (
-    <Sheet onClose={onClose} label={`Reorganizar el ${formatWeekday(day)}`} guard={guard}>
+    <Sheet onClose={onClose} label={`Reorganizar el ${formatWeekdayInline(day)}`} guard={guard}>
       {(close, forceClose) => (
         <>
           <div className="row row--between">
-            <h2 style={{ fontSize: 'var(--fs-lg)' }}>Reorganizar el {formatWeekday(day)}</h2>
+            <h2 style={{ fontSize: 'var(--fs-lg)' }}>Reorganizar el {formatWeekdayInline(day)}</h2>
             <button type="button" className="iconbtn iconbtn--sm" onClick={close} aria-label="Cerrar">
               <IconClose />
             </button>
@@ -1942,7 +1939,7 @@ function PlanSessionSheet({
             </button>
           </div>
           <p className="small muted" style={{ margin: 0 }}>
-            Se agrega para el {formatWeekday(date)}, además de tu compromiso.
+            Se agrega para el {formatWeekdayInline(date)}, además de tu compromiso.
           </p>
           <div className="stack stack--sm">
             {goals.map((g) => (
