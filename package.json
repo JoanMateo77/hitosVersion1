@@ -19,6 +19,7 @@
     "probe:ai": "node --env-file=.env scripts/probe-ai.mjs",
     "probe:day": "node --env-file=.env scripts/probe-day.mjs",
     "e2e:coach": "playwright test -c e2e/coach.config.ts",
+    "e2e:security": "playwright test -c e2e/security.config.ts",
     "e2e:install": "playwright install --with-deps chromium"
   },
   "dependencies": {

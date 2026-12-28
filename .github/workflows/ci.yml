@@ -26,6 +26,9 @@ jobs:
           cache: npm
       # Sin scripts de instalación: ninguna dependencia ejecuta código al instalarse.
       - run: npm ci --ignore-scripts
+      # Solo lo que llega a los usuarios; las herramientas las cubre Dependabot.
+      - name: Vulnerabilidades en producción
+        run: npm audit --omit=dev --audit-level=high
       - name: Tipos
         run: npm run typecheck
       - name: Lint (incluye reglas de arquitectura y secretos)
@@ -46,3 +49,6 @@ jobs:
         run: npm run e2e:install
       - name: E2E del chat del coach
         run: npm run e2e:coach
+      # La versión compilada con los encabezados de vercel.json: ninguna pantalla se bloquea.
+      - name: E2E de encabezados de seguridad
+        run: npm run e2e:security

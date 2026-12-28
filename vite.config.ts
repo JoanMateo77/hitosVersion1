@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
@@ -50,10 +51,50 @@ function localApi(): Plugin {
   }
 }
 
+interface HeaderRule {
+  source: string
+  headers: { key: string; value: string }[]
+}
+
+/**
+ * Los encabezados de vercel.json, también en `vite preview`: la versión compilada
+ * se prueba con la misma política que producción (solo cambia el Supabase usado).
+ */
+function vercelHeaders(): Plugin {
+  const { headers: rules } = JSON.parse(
+    readFileSync(new URL('./vercel.json', import.meta.url), 'utf8'),
+  ) as { headers: HeaderRule[] }
+  const supabaseHost = /https:\/\/\w+\.supabase\.co/g
+  let supabaseUrl = ''
+  return {
+    name: 'vercel-headers',
+    configResolved(config) {
+      const url: string = config.env.VITE_SUPABASE_URL ?? ''
+      supabaseUrl = URL.canParse(url) ? new URL(url).origin : ''
+      // Con otro proyecto, la política bloquearía toda la app: mejor que el despliegue falle.
+      const allowed = rules.flatMap((r) => r.headers).some((h) => supabaseUrl && h.value.includes(supabaseUrl))
+      if (process.env.VERCEL && config.command === 'build' && !allowed) {
+        throw new Error('VITE_SUPABASE_URL no está en la Content-Security-Policy de vercel.json')
+      }
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = new URL(req.url ?? '/', 'http://localhost').pathname
+        for (const rule of rules) {
+          if (!new RegExp(`^${rule.source}$`).test(path)) continue
+          for (const h of rule.headers) res.setHeader(h.key, h.value.replace(supabaseHost, supabaseUrl))
+        }
+        next()
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     localApi(),
+    vercelHeaders(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
