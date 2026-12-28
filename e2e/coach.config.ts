@@ -3,9 +3,12 @@ import { MOCK_SUPABASE_URL } from './fixtures/session'
 
 /**
  * Pruebas de interacción del coach (npm run e2e:coach) contra el backend falso
- * de e2e/mock.ts. Vite propio en otro puerto que las capturas: no se pisan.
+ * de e2e/mock.ts. Corren sobre la versión compilada: en desarrollo React repite
+ * los efectos y eso esconde errores que sí llegan a producción.
  */
 const PORT = Number(process.env.COACH_E2E_PORT) || 5198
+// Una carpeta por puerto: dos tandas en paralelo no se pisan la compilación.
+const OUT = `test-results/coach-dist-${PORT}`
 
 export default defineConfig({
   testDir: '.',
@@ -16,7 +19,7 @@ export default defineConfig({
   reporter: [['list']],
   use: { baseURL: `http://localhost:${PORT}`, browserName: 'chromium', serviceWorkers: 'block', locale: 'es-CO' },
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    command: `npx vite build --outDir ${OUT} --logLevel error && npx vite preview --outDir ${OUT} --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,

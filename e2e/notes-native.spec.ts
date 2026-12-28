@@ -115,7 +115,7 @@ test('with the on-screen keyboard open, the note tools stay above it', async ({ 
 
 test('tapping the active tab scrolls back to the top', async ({ browser }) => {
   const page = await open(browser, '/notas?vista=goals')
-  await page.addStyleTag({ content: '.screen { min-height: 2400px }' })
+  await page.locator('.screen').evaluate((el: HTMLElement) => (el.style.minHeight = '2400px'))
   await page.evaluate(() => window.scrollTo(0, 900))
   await page.getByRole('link', { name: 'Notas' }).last().click()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)

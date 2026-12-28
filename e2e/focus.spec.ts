@@ -33,6 +33,19 @@ test('evento nuevo: el foco arranca en el título y el tipo es un grupo con nomb
   await context.close()
 })
 
+test('al cerrar la hoja que reemplazó a otra, el foco vuelve al botón que abrió la primera', async ({ browser }) => {
+  const { context, page } = await signedIn(browser, '/calendario')
+  const add = page.getByRole('button', { name: 'Agregar a la agenda' })
+  await add.click()
+  await page.getByRole('button', { name: 'Evento' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Nuevo evento' })
+  await expect(dialog.getByPlaceholder('¿Qué tienes? Ej: Clase de inglés')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(add).toBeFocused()
+  await context.close()
+})
+
 test('wizard: el foco arranca en la meta', async ({ browser }) => {
   const { context, page } = await signedIn(browser, '/meta/nueva')
   await expect(page.getByLabel('¿Qué quieres lograr?')).toBeFocused()
