@@ -2,14 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import { useToast, type ToastTone } from '@/app/toast'
-import {
-  listHabitChecksInRange,
-  listHabitSkipsInRange,
-  listHabits,
-  setHabitArchived,
-  setHabitPausedUntil,
-  setHabitSkipped,
-} from '@/services/habits'
+import { loadHabits, setHabitArchived, setHabitPausedUntil, setHabitSkipped } from '@/services/habits'
 import { listGoals } from '@/services/goals'
 import {
   daysLabel,
@@ -181,16 +174,14 @@ function useHabitDetailData(habitId: string | undefined, userId: string, today: 
     setLoading(true)
     const from = startOfMonth(addMonths(today, -MONTHS_BACK))
     Promise.all([
-      listHabits(userId),
-      listHabitChecksInRange(userId, from, today),
-      listHabitSkipsInRange(userId, from, today),
+      loadHabits(userId, from, today),
       listGoals(userId),
     ])
-      .then(([hs, cs, sks, gs]) => {
+      .then(([loaded, gs]) => {
         if (!active) return
-        setHabit(hs.find((h) => h.id === habitId) ?? null)
-        setChecks(cs.filter((c) => c.habitId === habitId))
-        setSkips(sks.filter((s) => s.habitId === habitId))
+        setHabit(loaded.habits.find((h) => h.id === habitId) ?? null)
+        setChecks(loaded.checks.filter((c) => c.habitId === habitId))
+        setSkips(loaded.skips.filter((s) => s.habitId === habitId))
         setGoals(gs)
         setError(null)
       })

@@ -157,7 +157,12 @@ export interface LaterItem {
   urgent?: boolean
   /** Sesión cerrada con "hoy no pude": resuelta, pero no hecha. */
   missed?: boolean
+  /** Sigue pendiente y su hora ya pasó. */
+  late?: boolean
 }
+
+/** Margen para lo que tiene hora pero no duración: a las 9:05, lo de las 9:00 no está atrasado. */
+const LATE_GRACE_MIN = 30
 
 const KIND_ORDER: Record<LaterItemKind, number> = { session: 0, habit: 1, event: 2, task: 3 }
 
@@ -175,14 +180,26 @@ interface LaterTodayInput {
   tasks: Task[]
   events: CalendarEvent[]
   today: string
+  /** Minuto actual del día; sin él nada se considera atrasado. */
+  nowMin?: number
   excludeSessionId?: string | null
 }
 
-function sessionItem({ session, goalTitle }: { session: Session; goalTitle: string }): LaterItem {
+/** Un ítem y el minuto en que termina (null = no se sabe). */
+type Timed = { item: LaterItem; endMin: number | null }
+
+const endOf = (time: string | null): number | null => (time ? timeToMinutes(time) : null)
+
+function withLate({ item, endMin }: Timed, nowMin: number | undefined): LaterItem {
+  if (nowMin === undefined || item.done || item.startMin === null) return item
+  return (endMin ?? item.startMin + LATE_GRACE_MIN) <= nowMin ? { ...item, late: true } : item
+}
+
+function sessionItem({ session, goalTitle }: { session: Session; goalTitle: string }): Timed {
   const span = sessionSpan(session.plannedTime, session.targetKind, session.targetValue)
   const missed = session.status === 'missed'
   const when = span.start ? rangeLabel(span.start, span.end) : formatCommitted(session)
-  return {
+  const item: LaterItem = {
     kind: 'session',
     id: session.id,
     title: `Sesión · ${goalTitle}`,
@@ -191,37 +208,57 @@ function sessionItem({ session, goalTitle }: { session: Session; goalTitle: stri
     done: session.status === 'done' || session.status === 'partial' || missed,
     ...(missed ? { missed } : {}),
   }
+  return { item, endMin: endOf(span.end) }
 }
 
 /** Subtítulo y hora de un hábito: el próximo turno si es de varias veces al día. */
-function habitTiming(h: Habit, checks: HabitCheck[], today: string, doneCount: number, target: number) {
+function habitTiming(h: Habit, checks: HabitCheck[], today: string, doneCount: number, target: number, nowMin?: number) {
   if (target > 1) {
     const next = nextSlot(h, checks, today)
     const nextTime = next === null ? null : (h.times?.[next] ?? null)
-    const prefix = nextTime ? `próxima ${formatTime12(nextTime)} · ` : ''
-    return { subtitle: `${prefix}${doneCount} de ${target}`, startMin: nextTime ? timeToMinutes(nextTime) : null }
+    const startMin = nextTime ? timeToMinutes(nextTime) : null
+    const upcoming = startMin === null || nowMin === undefined || startMin > nowMin
+    const prefix = nextTime ? `${upcoming ? 'próxima ' : ''}${formatTime12(nextTime)} · ` : ''
+    return { subtitle: `${prefix}${doneCount} de ${target}`, startMin }
   }
   const soloTime = h.times?.[0] ?? null
   return { subtitle: soloTime ? formatTime12(soloTime) : 'Sin hora', startMin: soloTime ? timeToMinutes(soloTime) : null }
 }
 
-function habitItem(h: Habit, checks: HabitCheck[], today: string): LaterItem {
+function habitItem(h: Habit, checks: HabitCheck[], today: string, nowMin?: number): Timed {
   const target = habitTarget(h)
   const doneCount = habitDoneCount(checks, h.id, today)
-  return { kind: 'habit', id: h.id, title: h.title, ...habitTiming(h, checks, today, doneCount, target), done: doneCount >= target }
+  const timing = habitTiming(h, checks, today, doneCount, target, nowMin)
+  return { item: { kind: 'habit', id: h.id, title: h.title, ...timing, done: doneCount >= target }, endMin: null }
 }
 
-function eventItem(e: CalendarEvent): LaterItem {
-  const subtitle = e.allDay || !e.startTime ? 'Todo el día' : rangeLabel(e.startTime, eventSpan(e).end)
-  return {
+function eventItem(e: CalendarEvent): Timed {
+  const span = eventSpan(e)
+  const item: LaterItem = {
     kind: 'event',
     id: e.id,
     title: e.title,
-    subtitle,
-    startMin: e.startTime ? timeToMinutes(e.startTime) : null,
+    subtitle: span.start ? rangeLabel(span.start, span.end) : 'Todo el día',
+    startMin: span.start ? timeToMinutes(span.start) : null,
     done: Boolean(e.doneAt),
     area: looseArea(e.title, e.area),
   }
+  return { item, endMin: endOf(span.end) }
+}
+
+function taskItem(t: Task, today: string): Timed {
+  const startMin = t.startTime ? timeToMinutes(t.startTime) : null
+  const item: LaterItem = {
+    kind: 'task',
+    id: t.id,
+    title: t.title,
+    subtitle: taskMeta(t, today),
+    startMin,
+    done: t.status === 'done',
+    area: looseArea(t.title, t.area),
+    urgent: ['today', 'overdue'].includes(dueState(t, today)),
+  }
+  return { item, endMin: startMin !== null && t.durationMin !== null ? startMin + t.durationMin : null }
 }
 
 /** Hora ascendente, sin hora al final; empate por tipo y luego por orden de entrada. */
@@ -239,22 +276,13 @@ export function laterTodayItems(input: LaterTodayInput): LaterItem[] {
     .filter(({ session }) => session.id !== input.excludeSessionId)
     .filter(({ session }) => session.status !== 'running' && session.status !== 'unconfirmed')
     .map(sessionItem)
-  const habits = input.habits.map((h) => habitItem(h, input.habitChecks, input.today))
+  const habits = input.habits.map((h) => habitItem(h, input.habitChecks, input.today, input.nowMin))
   const tasks = input.tasks
     .filter((t) => t.source === 'user' && t.status !== 'postponed')
-    .map((t): LaterItem => ({
-      kind: 'task',
-      id: t.id,
-      title: t.title,
-      subtitle: taskMeta(t, input.today),
-      startMin: t.startTime ? timeToMinutes(t.startTime) : null,
-      done: t.status === 'done',
-      area: looseArea(t.title, t.area),
-      urgent: ['today', 'overdue'].includes(dueState(t, input.today)),
-    }))
+    .map((t) => taskItem(t, input.today))
   const events = input.events.map(eventItem)
   return [...sessions, ...habits, ...tasks, ...events]
-    .map((item, index) => ({ item, index }))
+    .map((timed, index) => ({ item: withLate(timed, input.nowMin), index }))
     .sort(compareLater)
     .map(({ item }) => item)
 }

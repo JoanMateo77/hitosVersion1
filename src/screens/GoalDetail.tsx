@@ -22,7 +22,7 @@ import {
   setSessionAccomplishment,
 } from '@/services/sessions'
 import { minutesByGoalInRange } from '@/services/events'
-import { listHabitChecksInRange, listHabits, setHabitCheck } from '@/services/habits'
+import { loadHabits, setHabitCheck } from '@/services/habits'
 import { habitDoneCount, habitIsComplete, habitTarget, nextSlot } from '@/domain/habits'
 import { getTemplate } from '@/domain/templates'
 import { NICHES, getNiche } from '@/domain/niches'
@@ -49,6 +49,7 @@ import {
   todayISO,
 } from '@/lib/date'
 import type { Goal, GoalColor, GoalStatus, Habit, HabitCheck, Milestone, NicheId, ScheduleBlock, Session } from '@/lib/types'
+import { LoadError } from '@/components/LoadError'
 import { LoadingScreen } from '@/components/LoadingScreen'
 import { GoalCover } from '@/components/GoalCover'
 import { useCoverUrl } from '@/hooks/useCoverUrl'
@@ -156,7 +157,7 @@ function goalNudge(
 /** Todo lo que muestra el detalle de una meta, en paralelo. */
 async function loadGoalDetail(userId: string, id: string) {
   const weekStart = startOfWeek(todayISO())
-  const [g, ms, blks, weekSess, st, mins, adv, allHabits, checks] = await Promise.all([
+  const [g, ms, blks, weekSess, st, mins, adv, habitSnapshot] = await Promise.all([
     getGoal(id),
     listMilestones(id),
     listScheduleForGoal(id),
@@ -164,11 +165,10 @@ async function loadGoalDetail(userId: string, id: string) {
     sessionStatsForGoal(id),
     minutesByGoalInRange(userId, weekStart, addDays(weekStart, 6)),
     listAccomplishments(id),
-    // Integraciones: degradan a vacío sin romper el detalle.
-    listHabits(userId).catch(() => [] as Habit[]),
-    listHabitChecksInRange(userId, addDays(todayISO(), -119), todayISO()).catch(() => [] as HabitCheck[]),
+    // Sin hábitos el detalle sigue sirviendo; la pantalla avisa que faltan.
+    loadHabits(userId, todayISO(), todayISO()).catch(() => null),
   ])
-  return { g, ms, blks, weekSess, st, mins, adv, allHabits, checks }
+  return { g, ms, blks, weekSess, st, mins, adv, habitSnapshot }
 }
 
 /** Aplica los cambios del coach a las etapas guardadas y devuelve la lista final ordenada. */
@@ -430,6 +430,8 @@ export function GoalDetail() {
   // Integración entre zonas: hábitos vinculados y eventos de la semana de ESTA meta.
   const [habits, setHabits] = useState<Habit[]>(cached?.habits ?? [])
   const [habitChecks, setHabitChecks] = useState<HabitCheck[]>(cached?.habitChecks ?? [])
+  const [habitsFailed, setHabitsFailed] = useState(false)
+  const [reloads, setReloads] = useState(0)
   const [loading, setLoading] = useState(cached === undefined)
   const [error, setError] = useState<string | null>(null)
   const [updating, setUpdating] = useState(false)
@@ -481,7 +483,7 @@ export function GoalDetail() {
         // Solo skeleton en carga en frío (sin cache): al volver ya hay datos que mostrar.
         if (sessionCache.get(cacheKey) === undefined) setLoading(true)
         const id = goalId ?? ''
-        const { g, ms, blks, weekSess, st, mins, adv, allHabits, checks } = await loadGoalDetail(userId, id)
+        const { g, ms, blks, weekSess, st, mins, adv, habitSnapshot } = await loadGoalDetail(userId, id)
         if (!active) return
         setGoal(g)
         setMilestones(ms)
@@ -490,8 +492,11 @@ export function GoalDetail() {
         setStats(st)
         setWeekMinutes(mins.get(id) ?? 0)
         setAdvances(adv)
-        setHabits(allHabits)
-        setHabitChecks(checks)
+        setHabitsFailed(habitSnapshot === null)
+        if (habitSnapshot) {
+          setHabits(habitSnapshot.habits)
+          setHabitChecks(habitSnapshot.checks)
+        }
       } catch (err) {
         if (active) setError(friendlyError(err, 'No se pudo cargar la meta.'))
       } finally {
@@ -502,7 +507,7 @@ export function GoalDetail() {
     return () => {
       active = false
     }
-  }, [userId, goalId, cacheKey])
+  }, [userId, goalId, cacheKey, reloads])
 
   // Mantiene el cache al día con lo mostrado (incluidos cambios optimistas). El guard
   // `goal.id === goalId` evita escribir datos de otra meta bajo esta clave.
@@ -1096,6 +1101,9 @@ export function GoalDetail() {
             </Disclosure>
           </div>
 
+          {habitsFailed && (
+            <LoadError message="No pudimos cargar tus hábitos." onRetry={() => setReloads((n) => n + 1)} />
+          )}
           {linkedHabits.length > 0 && (
             <div className="card stack stack--sm">
               <span className="section-title">Hábitos que suman</span>

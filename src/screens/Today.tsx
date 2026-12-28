@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { LoadError } from '@/components/LoadError'
 import { IconSparkle } from '@/components/icons'
 import { Link, useNavigate } from 'react-router-dom'
 import { useSession } from '@/app/session'
@@ -45,13 +46,7 @@ import {
 } from '@/services/sessions'
 import { listEventsInRange, setEventDone } from '@/services/events'
 import { milestoneProgressByGoal } from '@/services/milestones'
-import {
-  listHabits,
-  listHabitChecksInRange,
-  listHabitOverridesInRange,
-  listHabitSkipsInRange,
-  setHabitCheck,
-} from '@/services/habits'
+import { loadHabitAgenda, setHabitCheck } from '@/services/habits'
 import {
   habitDoneCount,
   habitTarget,
@@ -181,6 +176,7 @@ export function Today() {
   const [habits, setHabits] = useState<Habit[]>(cached?.habits ?? [])
   const [habitChecks, setHabitChecks] = useState<HabitCheck[]>(cached?.habitChecks ?? [])
   const [habitSkips, setHabitSkips] = useState<HabitSkip[]>(cached?.habitSkips ?? [])
+  const [habitsFailed, setHabitsFailed] = useState(false)
   const [milestones, setMilestones] = useState<MilestoneProgress>(
     cached?.milestones ?? new Map(),
   )
@@ -222,10 +218,7 @@ export function Today() {
           loadedEvents,
           loadedHistory,
           loadedHabits,
-          loadedChecks,
           loadedPrevWeek,
-          loadedOverrides,
-          loadedSkips,
           loadedMilestones,
         ] = await Promise.all([
           listGoals(userId),
@@ -234,11 +227,8 @@ export function Today() {
           listEventsInRange(userId, today, today),
           // 120 días para la racha; incluye la semana en curso.
           listSessionsInRange(userId, addDays(today, -119), addDays(today, -1)),
-          listHabits(userId).catch(() => []),
-          listHabitChecksInRange(userId, addDays(today, -119), today).catch(() => []),
+          loadHabitAgenda(userId, today, today).catch(() => null),
           listTasksForWeek(userId, addDays(monday, -7)).catch(() => ({ tasks: [], available: false })),
-          listHabitOverridesInRange(userId, today, today).catch(() => []),
-          listHabitSkipsInRange(userId, today, today).catch(() => []),
           milestoneProgressByGoal(userId).catch(() => new Map() as MilestoneProgress),
         ])
 
@@ -261,12 +251,15 @@ export function Today() {
           setWeekAvailable(loadedTasks.available)
           setEvents(loadedEvents)
           setMilestones(loadedMilestones)
-          // Si hoy está reorganizado (0015), las horas del día reemplazan a las
-          // de siempre y todo lo demás (próxima repetición, slots) las hereda.
-          const overrideByHabit = new Map(loadedOverrides.map((o) => [o.habitId, o]))
-          setHabits(loadedHabits.map((h) => habitWithDayTimes(h, overrideByHabit.get(h.id))))
-          setHabitChecks(loadedChecks)
-          setHabitSkips(loadedSkips)
+          setHabitsFailed(loadedHabits === null)
+          if (loadedHabits) {
+            // Si hoy está reorganizado (0015), las horas del día reemplazan a las
+            // de siempre y todo lo demás (próxima repetición, slots) las hereda.
+            const overrideByHabit = new Map(loadedHabits.overrides.map((o) => [o.habitId, o]))
+            setHabits(loadedHabits.habits.map((h) => habitWithDayTimes(h, overrideByHabit.get(h.id))))
+            setHabitChecks(loadedHabits.checks)
+            setHabitSkips(loadedHabits.skips)
+          }
           setPrevWeekTasks(loadedPrevWeek.tasks)
         }
       } catch (err) {
@@ -286,8 +279,18 @@ export function Today() {
     }
   }, [userId, today, monday, refreshKey, cacheKey, toast])
 
+  // Fuera de una sesión basta un tick por minuto: mueve lo que se pasó de hora.
+  const [minuteTick, setMinuteTick] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setMinuteTick(new Date()), 60_000)
+    return () => clearInterval(id)
+  }, [])
+
   // Al volver a la app (cambiar de pestaña, reabrir la PWA) refrescamos el día.
-  useOnAppReturn(() => setRefreshKey((k) => k + 1))
+  useOnAppReturn(() => {
+    setMinuteTick(new Date())
+    setRefreshKey((k) => k + 1)
+  })
 
   // Mantiene el cache al día con lo que se muestra (incluidos los cambios optimistas),
   // para que al volver a Hoy se pinte al instante.
@@ -798,6 +801,7 @@ export function Today() {
     tasks: userTasks,
     events: todayEvents,
     today,
+    nowMin: minuteTick.getHours() * 60 + minuteTick.getMinutes(),
     excludeSessionId: hero.session?.id ?? null,
   })
 
@@ -910,6 +914,10 @@ export function Today() {
         onForgottenPause={pauseForgotten}
         onForgottenAccept={acceptForgotten}
       />
+
+      {habitsFailed && (
+        <LoadError message="No pudimos cargar tus hábitos." onRetry={() => setRefreshKey((k) => k + 1)} />
+      )}
 
       <LaterSection
         pending={laterItems.filter((i) => !i.done)}

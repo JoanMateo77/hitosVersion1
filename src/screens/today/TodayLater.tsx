@@ -192,7 +192,31 @@ interface LaterSectionProps {
   capacity?: string | null
 }
 
-/** "Más tarde hoy": lo pendiente del día, lo hecho plegado y la entrada para sumar algo. */
+/** "Pendiente de antes": lo de hoy cuya hora ya pasó y las tareas de días anteriores. */
+function BeforeSection({
+  late,
+  lookup,
+  today,
+  earlier,
+  onBringEarlier,
+  onDismissEarlier,
+}: Readonly<
+  Pick<LaterSectionProps, 'lookup' | 'today' | 'earlier' | 'onBringEarlier' | 'onDismissEarlier'> & { late: LaterItem[] }
+>) {
+  return (
+    <section className="today-section" aria-label="Pendiente de antes">
+      <span className="section-title">Pendiente de antes</span>
+      <ul className="today-list">
+        {earlier.length > 0 && (
+          <EarlierRow tasks={earlier} today={today} onBring={onBringEarlier} onDismiss={onDismissEarlier} />
+        )}
+        {laterRows(late, lookup)}
+      </ul>
+    </section>
+  )
+}
+
+/** Lo del día: lo que se pasó de hora aparte, lo que falta en "Más tarde hoy" y lo hecho plegado. */
 export function LaterSection({
   pending,
   done,
@@ -205,40 +229,51 @@ export function LaterSection({
   onAdd,
   capacity,
 }: Readonly<LaterSectionProps>) {
+  const late = pending.filter((i) => i.late)
+  const upcoming = pending.filter((i) => !i.late)
   return (
-    <section className="today-section" aria-label="Más tarde hoy">
-      <div className="today-later__head">
-        <span className="section-title">Más tarde hoy</span>
-        <button type="button" className="today-later__add" aria-label="Anotar una tarea para hoy" onClick={onAdd}>
-          <IconPlus size={16} />
-        </button>
-      </div>
-
-      {capacity && <p className="today-capacity">{capacity}</p>}
-
-      <ul className="today-list" data-drop="today">
-        {earlier.length > 0 && (
-          <EarlierRow tasks={earlier} today={today} onBring={onBringEarlier} onDismiss={onDismissEarlier} />
-        )}
-        {laterRows(pending, lookup)}
-        {pending.length === 0 && earlier.length === 0 && (
-          <li className="today-item today-item--empty">
-            <span className="today-item__sub">Nada más por hoy</span>
-          </li>
-        )}
-      </ul>
-
-      {done.length > 0 && (
-        <Disclosure summary={`${done.some((i) => i.missed) ? 'Cerrado hoy' : 'Hecho hoy'} · ${done.length}`}>
-          <ul className="today-list">{laterRows(done, lookup)}</ul>
-          {hasPartialSession && (
-            <Hint id="session-partial-2026-06">
-              Una sesión <strong>parcial</strong> cuenta lo que hiciste y no rompe tu racha. Puedes retomarla para
-              completarla.
-            </Hint>
-          )}
-        </Disclosure>
+    <>
+      {(late.length > 0 || earlier.length > 0) && (
+        <BeforeSection
+          late={late}
+          lookup={lookup}
+          today={today}
+          earlier={earlier}
+          onBringEarlier={onBringEarlier}
+          onDismissEarlier={onDismissEarlier}
+        />
       )}
-    </section>
+      <section className="today-section" aria-label="Más tarde hoy">
+        <div className="today-later__head">
+          <span className="section-title">Más tarde hoy</span>
+          <button type="button" className="today-later__add" aria-label="Anotar una tarea para hoy" onClick={onAdd}>
+            <IconPlus size={16} />
+          </button>
+        </div>
+
+        {capacity && <p className="today-capacity">{capacity}</p>}
+
+        <ul className="today-list" data-drop="today">
+          {laterRows(upcoming, lookup)}
+          {upcoming.length === 0 && (
+            <li className="today-item today-item--empty">
+              <span className="today-item__sub">Nada más por hoy</span>
+            </li>
+          )}
+        </ul>
+
+        {done.length > 0 && (
+          <Disclosure summary={`${done.some((i) => i.missed) ? 'Cerrado hoy' : 'Hecho hoy'} · ${done.length}`}>
+            <ul className="today-list">{laterRows(done, lookup)}</ul>
+            {hasPartialSession && (
+              <Hint id="session-partial-2026-06">
+                Una sesión <strong>parcial</strong> cuenta lo que hiciste y no rompe tu racha. Puedes retomarla para
+                completarla.
+              </Hint>
+            )}
+          </Disclosure>
+        )}
+      </section>
+    </>
   )
 }
