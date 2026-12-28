@@ -128,16 +128,30 @@ describe('listTasksForWeek', () => {
 })
 
 describe('listTasksForAgenda', () => {
-  it('suma a las del rango solo las sin día de su semana, sin repetir', async () => {
+  it('suma a las del rango las sin día de su semana', async () => {
     results = [
-      { data: [row({ id: 'a', plan_date: '2026-12-02' })], error: null },
       { data: [row({ id: 'a', plan_date: '2026-12-02' })], error: null },
       { data: [row({ id: 'b', week_start: MONDAY })], error: null },
     ]
     const { tasks, available } = await listTasksForAgenda('u', '2026-12-02', '2026-12-02')
     expect(available).toBe(true)
     expect(tasks.map((t) => t.id)).toEqual(['a', 'b'])
-    expect(calls[2].filters).toContainEqual(['eq', 'week_start', MONDAY])
+    expect(calls[1].filters).toContainEqual(['gte', 'week_start', MONDAY])
+    expect(calls[1].filters).toContainEqual(['lte', 'week_start', MONDAY])
+  })
+
+  it('en un mes trae las sin día de todas sus semanas, no solo de la primera', async () => {
+    await listTasksForAgenda('u', MONDAY, '2027-01-10')
+    const undated = calls.find((c) => c.filters.some(([op, col]) => op === 'is' && col === 'plan_date'))
+    expect(undated?.filters).toContainEqual(['gte', 'week_start', MONDAY])
+    expect(undated?.filters).toContainEqual(['lte', 'week_start', '2027-01-04'])
+  })
+
+  it('sin la migración 0023 devuelve las que tienen día', async () => {
+    results = [{ data: [row({ id: 'a', plan_date: '2026-12-02' })], error: null }, missingColumn]
+    const { tasks, available } = await listTasksForAgenda('u', MONDAY, '2026-12-06')
+    expect(available).toBe(false)
+    expect(tasks.map((t) => t.id)).toEqual(['a'])
   })
 })
 

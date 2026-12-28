@@ -7,6 +7,8 @@ import {
   daysUntil,
   formatDuration,
   formatTimeShort,
+  formatWeekday,
+  formatWeekdayInline,
   meridiem,
   isToday,
   startOfMonth,
@@ -15,6 +17,11 @@ import {
 } from '@/lib/date'
 
 describe('date utils', () => {
+  it('el día va con mayúscula solo cuando abre la frase', () => {
+    expect(formatWeekday('2026-12-24')).toMatch(/^Jueves/)
+    expect(formatWeekdayInline('2026-12-24')).toMatch(/^jueves/)
+  })
+
   it('addDays cruza fin de mes en ambos sentidos', () => {
     expect(addDays('2026-01-31', 1)).toBe('2026-02-01')
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28')

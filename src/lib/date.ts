@@ -42,6 +42,11 @@ export function formatWeekday(dateISO: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** "lunes, 25 de mayo": para ir dentro de una frase. */
+export function formatWeekdayInline(dateISO: string): string {
+  return SHORT_DATE.format(parseISO(dateISO))
+}
+
 /** Días enteros desde hoy hasta la fecha dada (negativo si ya pasó). */
 export function daysUntil(dateISO: string, from: string = todayISO()): number {
   const ms = parseISO(dateISO).getTime() - parseISO(from).getTime()

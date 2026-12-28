@@ -258,6 +258,15 @@
   gap: var(--s2);
   width: 100%;
 }
+/* Lista sin título: el contador comparte línea con el primer elemento (36 px). */
+.note-card__head--over {
+  align-items: center;
+  min-height: 36px;
+  margin-bottom: calc(-36px - var(--s1));
+}
+.note-card__head--over + .note-card__items > .note-card__item:first-child {
+  padding-right: 64px;
+}
 .note-card__title {
   min-width: 0;
   font-weight: 800;

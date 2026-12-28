@@ -52,7 +52,7 @@ export function NoteCard({
       className={`card note-card${area ? ' note-card--area' : ''}${fresh ? ' note-card--fresh' : ''}`}
       style={tone ? nicheAccent(tone) : undefined}
     >
-      <span className="note-card__head">
+      <span className={`note-card__head${titled || !preview?.shown.length ? '' : ' note-card__head--over'}`}>
         <button
           type="button"
           className="note-card__open"
