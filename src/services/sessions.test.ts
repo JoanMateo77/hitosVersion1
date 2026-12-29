@@ -142,6 +142,15 @@ describe('un solo cronómetro', () => {
     expect(stored().paused_at).toBeNull()
   })
 
+  it('no pone en pausa una sesión que se cerró mientras empezaba la otra', async () => {
+    seed({ status: 'running', started_at: new Date(T0).toISOString() })
+    seed({ id: 's2' })
+    minutes(5)
+    db.beforeNextUpdate(() => Object.assign(stored(), { status: 'done', ended_at: new Date(T0 + 300_000).toISOString() }))
+    await startSession(await read('s2'))
+    expect(stored()).toMatchObject({ status: 'done', paused_at: null })
+  })
+
   it('si la base ya rechaza dos relojes, vuelve a pausar el otro y reintenta', async () => {
     seed()
     seed({ id: 's2' })

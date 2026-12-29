@@ -63,6 +63,8 @@ export async function pauseOtherTimers(others: OtherTimers, now: Date, focusMinu
     .from('sessions')
     .update({ paused_at: now.toISOString() })
     .in('id', others.sessionIds)
+    // Pudo cerrarse desde que se leyó: una sesión cerrada no se pausa.
+    .eq('status', 'running')
     .is('paused_at', null)
   if (error) throw new Error(error.message)
 }
@@ -102,7 +104,7 @@ async function changeClock(
 }
 
 export function startFocus(task: Task, now: Date): Promise<Task> {
-  return changeClock(task, (t) => (t.focusStartedAt ? null : { focus_started_at: now.toISOString() }))
+  return changeClock(task, (t) => (t.focusStartedAt || t.status === 'done' ? null : { focus_started_at: now.toISOString() }))
 }
 
 /** Cierra el intervalo abierto: suma a spent_seconds y deja de correr. */

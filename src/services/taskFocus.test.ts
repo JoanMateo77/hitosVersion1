@@ -74,6 +74,14 @@ describe('la misma tarea en dos pantallas', () => {
     expect((await startFocus(old, NOW)).focusStartedAt).toBe(ago(20))
   })
 
+  it('una tarea que se tachó en otra pantalla no vuelve a correr', async () => {
+    seed()
+    const shown = await read()
+    Object.assign(stored(), { status: 'done', done_at: ago(1) })
+    expect(await startFocus(shown, NOW)).toMatchObject({ status: 'done', focusStartedAt: null })
+    expect(stored().focus_started_at).toBeNull()
+  })
+
   it('pausar dos veces suma el intervalo una sola vez', async () => {
     seed({ focus_started_at: ago(10) })
     const old = await read()

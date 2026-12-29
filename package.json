@@ -15,6 +15,7 @@
     "test:coverage": "vitest run --coverage",
     "check:rls": "node scripts/check-rls.mjs",
     "check:api": "node scripts/check-api.mjs",
+    "check:spec": "npm --prefix spec run check",
     "check:contrast": "node scripts/check-contrast.mjs",
     "shots": "node e2e/shots.mjs",
     "probe:ai": "node --env-file=.env scripts/probe-ai.mjs",

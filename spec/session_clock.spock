@@ -1,0 +1,297 @@
+// Una sesión y dos pantallas que la leen en un momento y la cambian en otro.
+// Código: src/domain/sessionMachine.ts y changeSession en src/services/sessions.ts.
+
+type Screen;
+
+// Interruptores: el código usa CAS = true, FOLD = true, SKEW = 0.
+const CAS: Bool; // escribir solo si la fila sigue como se leyó
+const FOLD: Bool; // al cerrar en pausa, la pausa en curso se suma a la total
+const SKEW: Int; // cuánto adelanta el reloj de la segunda pantalla
+const END: Int;
+const AHEAD: Set<Screen>;
+
+type Status =
+    | Pending
+    | Running
+    | Closed
+
+struct Row {
+    status: Status,
+    started: Int,
+    ended: Int,
+    paused: Int, // -1: sin pausa
+    total: Int,
+}
+
+struct State {
+    now: Int,
+    row: Row,
+    seen: Map<Screen, Row>,
+    // Fantasma: lo trabajado de verdad en esta vuelta, contado segundo a segundo.
+    work: Int,
+}
+
+const FRESH: Row = Row { status: Pending, started: -1, ended: -1, paused: -1, total: 0 };
+
+fn elapsed(r: Row, now: Int) -> Int {
+    if r.started == -1 {
+        0
+    } else {
+        let until = if r.paused != -1 { r.paused } else if r.ended != -1 { r.ended } else { now };
+        until - r.started - r.total
+    }
+}
+
+// pausesUntil: lo que hay que descontar para que lo trabajado no cambie.
+fn pauses_until(r: Row, now: Int) -> Int {
+    let p = now - r.started - elapsed(r, now);
+    if p < 0 { 0 } else { p }
+}
+
+impl State {
+    action init() -> State {
+        State { now: 0, row: FRESH, seen: {s -> FRESH for s: Screen}, work: 0 }
+    }
+
+    fn clock(self, s: Screen) -> Int {
+        if s in AHEAD { self.now + SKEW } else { self.now }
+    }
+
+    action tick(self) -> State {
+        require self.now < END;
+        let working = self.row.status == Running && self.row.paused == -1;
+        Self {
+            ..self,
+            now: self.now + 1,
+            work: if working { self.work + 1 } else { self.work },
+        }
+    }
+
+    action read(self, s: Screen) -> State {
+        Self {
+            ..self,
+            seen: self.seen.update(s, self.row),
+        }
+    }
+
+    fn write(self, s: Screen, r: Row) -> State {
+        Self {
+            ..self,
+            row: r,
+            seen: self.seen.update(s, r),
+            work: if r.status == Pending { 0 } else { self.work },
+        }
+    }
+
+    action start(self, s: Screen) -> State {
+        let r = self.seen[s];
+        require r.status == Pending && (!CAS || self.row == r);
+        // Sin la guarda, empezar solo cambiaba la hora de inicio y el estado.
+        if CAS {
+            self.write(
+                s,
+                Row {
+                    ..FRESH,
+                    status: Running,
+                    started: self.clock(s),
+                }
+            )
+        } else {
+            self.write(
+                s,
+                Row {
+                    ..self.row,
+                    status: Running,
+                    started: self.clock(s),
+                }
+            )
+        }
+    }
+
+    action pause(self, s: Screen) -> State {
+        let r = self.seen[s];
+        require r.status == Running && r.paused == -1 && (!CAS || self.row == r);
+        self.write(
+            s,
+            Row {
+                ..self.row,
+                paused: self.clock(s),
+            }
+        )
+    }
+
+    action resume(self, s: Screen) -> State {
+        let r = self.seen[s];
+        require r.status == Running && r.paused != -1 && (!CAS || self.row == r);
+        self.write(
+            s,
+            Row {
+                ..self.row,
+                paused: -1,
+                total: pauses_until(r, self.clock(s)),
+            }
+        )
+    }
+
+    action close(self, s: Screen) -> State {
+        let r = self.seen[s];
+        require r.status == Running && (!CAS || self.row == r);
+        let total = if FOLD { pauses_until(r, self.clock(s)) } else { self.row.total };
+        self.write(
+            s,
+            Row {
+                ..self.row,
+                status: Closed,
+                ended: self.clock(s),
+                paused: -1,
+                total: total,
+            }
+        )
+    }
+
+    action keep_going(self, s: Screen) -> State {
+        let r = self.seen[s];
+        require r.status == Closed && (!CAS || self.row == r);
+        self.write(
+            s,
+            Row {
+                ..self.row,
+                status: Running,
+                ended: -1,
+                total: pauses_until(r, self.clock(s)),
+            }
+        )
+    }
+
+    action reopen(self, s: Screen) -> State {
+        let r = self.seen[s];
+        require r.status == Closed && (!CAS || self.row == r);
+        self.write(s, FRESH)
+    }
+
+    action next(self) -> State {
+        any {
+            self.tick(),
+            any s: Screen {
+                self.read(s),
+                self.start(s),
+                self.pause(s),
+                self.resume(s),
+                self.close(s),
+                self.keep_going(s),
+                self.reopen(s),
+            },
+        }
+    }
+
+    // El reloj que ve la persona dice exactamente lo que trabajó.
+    fn clock_tells_the_work(self) -> Bool {
+        elapsed(self.row, self.now) == self.work
+    }
+
+    fn columns_match_status(self) -> Bool {
+        let r = self.row;
+        match r.status {
+            Pending => r == FRESH,
+            Running => r.started != -1 && r.ended == -1,
+            Closed => r.started != -1 && r.ended != -1 && r.paused == -1,
+        }
+    }
+
+    // Una sesión cerrada solo la mueve quien la vio cerrada, y esa misma vez. Quien actúa es quien
+    // queda con la fila nueva: sin esa parte se cumple siempre, porque la que cerró sí la vio.
+    fn closed_moves_only_if_seen(self, next: State) -> Bool {
+        (self.row.status == Closed && next.row != self.row)
+        ==> exists s: Screen {
+            self.seen[s] == self.row && next.seen[s] == next.row
+        }
+    }
+
+    // Refuerzo para probar por inducción: las marcas van en orden y ninguna es del futuro.
+    fn marks_in_order(self) -> Bool {
+        let r = self.row;
+        self.now >= 0
+        && r.total >= 0
+        && self.columns_match_status()
+        && (r.status != Pending ==> r.started >= 0 && r.started <= self.now)
+        && (r.paused != -1 ==> r.status == Running && r.paused >= 0 && r.paused <= self.now)
+        && (r.ended != -1 ==> r.ended >= 0 && r.ended <= self.now)
+    }
+
+    // Contraejemplo buscado a propósito: una sesión cerrada con pausas y trabajo.
+    fn never_closed_after_a_pause(self) -> Bool {
+        !(self.row.status == Closed && self.row.total > 0 && self.work > 1)
+    }
+}
+
+model code {
+    type Screen = {a, b};
+    const CAS = true;
+    const FOLD = true;
+    const SKEW = 0;
+    const END = 6;
+    const AHEAD = {b};
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::clock_tells_the_work,
+        State::columns_match_status,
+    ];
+    step_properties = [State::closed_moves_only_if_seen];
+    deadlock = false;
+}
+
+// Lo mismo sin topes: cualquier duración y cualquier número de pantallas (spock prove).
+model unbounded {
+    const CAS = true;
+    const FOLD = true;
+    const SKEW = 0;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::clock_tells_the_work,
+        State::columns_match_status,
+    ];
+    inductive = [
+        State::clock_tells_the_work,
+        State::marks_in_order,
+    ];
+    deadlock = false;
+}
+
+// D2: cerrar en pausa contaba la pausa como trabajo.
+model bug_pause_counts_as_work {
+    ..code;
+    const FOLD = false;
+    expect = invariant(State::clock_tells_the_work);
+}
+
+// D7: una pantalla vieja volvía a empezar una sesión terminada.
+model bug_stale_screen {
+    ..code;
+    const CAS = false;
+    invariants = [State::columns_match_status];
+    step_properties = [];
+    expect = invariant(State::columns_match_status);
+}
+
+model bug_stale_screen_moves_closed {
+    ..code;
+    const CAS = false;
+    invariants = [];
+    expect = step_property(State::closed_moves_only_if_seen);
+}
+
+// Supuesto del modelo: los relojes de los dos dispositivos coinciden. Si no, falla.
+model assumption_clocks_agree {
+    ..code;
+    const SKEW = 1;
+    expect = invariant(State::clock_tells_the_work);
+}
+
+// No es vacuo: hay sesiones cerradas con pausas y trabajo de verdad.
+model reaches_interesting_states {
+    ..code;
+    invariants = [State::never_closed_after_a_pause];
+    expect = invariant(State::never_closed_after_a_pause);
+}
