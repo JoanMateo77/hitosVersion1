@@ -8,7 +8,7 @@ import {
   fileNote,
   restoreNote,
   setNoteArchived,
-  updateNote,
+  setNotePinned,
   type NoteDestination,
 } from '@/services/notes'
 import { addMilestone, listMilestones } from '@/services/milestones'
@@ -392,7 +392,7 @@ export function NoteSheet({
                   busy={busy}
                   onPin={() =>
                     void act(async (n) => {
-                      remember(await updateNote(n.id, { pinned: !n.pinned }))
+                      remember(await setNotePinned(n.id, !n.pinned))
                     })
                   }
                   onToggleList={toggleList}

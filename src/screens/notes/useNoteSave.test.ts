@@ -478,3 +478,65 @@ describe('nota nueva recuperada cuyo alta llegó con un texto anterior', () => {
     expect(bodies()).toEqual(['abc'])
   })
 })
+
+describe('la misma nota en dos dispositivos', () => {
+  const elsewhere = (over: Record<string, unknown>) =>
+    Object.assign(db.rows('notes')[0], { updated_at: '2026-03-01T00:00:00Z', ...over })
+  async function write(sheet: ReturnType<typeof open>, body: string) {
+    sheet.rerender({ written: text(body) })
+    await wait(AUTOSAVE_MS)
+  }
+
+  it('si la editaron en otro lado se conservan los dos textos y se avisa', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    elsewhere({ body: 'del otro teléfono' })
+    await write(sheet, 'el mío')
+    expect(bodies()).toEqual(['del otro teléfono', 'el mío'])
+    expect(toastText()).toContain('cambió en otro dispositivo')
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1', body: 'del otro teléfono' }))
+    expect(sessionStorage.getItem(NOTE_DRAFT_KEY)).toBeNull()
+
+    await write(sheet, 'el mío, sigo')
+    expect(bodies()).toEqual(['del otro teléfono', 'el mío, sigo'])
+  })
+
+  it('la copia queda en el mismo lugar que la original', async () => {
+    const note = await seedNote('viejo')
+    Object.assign(db.rows('notes')[0], { place: 'area', area: 'salud' })
+    const sheet = open({ note: { ...note, place: 'area', area: 'salud' } })
+    elsewhere({ body: 'otro' })
+    await write(sheet, 'el mío')
+    expect(db.rows('notes')[1]).toMatchObject({ place: 'area', area: 'salud', body: 'el mío' })
+  })
+
+  it('fijarla o moverla en otro lado no crea una copia', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    elsewhere({ pinned: true, place: 'ideas' })
+    await write(sheet, 'el mío')
+    expect(db.rows('notes')).toHaveLength(1)
+    expect(db.rows('notes')[0]).toMatchObject({ body: 'el mío', pinned: true, place: 'ideas' })
+  })
+
+  it('un guardado propio cuya respuesta se perdió no cuenta como cambio ajeno', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('sin almacenamiento')
+    })
+    const sheet = open({ note: await seedNote('viejo') })
+    db.fail(OFFLINE)
+    await write(sheet, 'uno')
+    db.fail(null)
+    elsewhere({ body: 'uno' })
+    await write(sheet, 'uno dos')
+    vi.restoreAllMocks()
+    expect(bodies()).toEqual(['uno dos'])
+  })
+
+  it('si la red cae al crear la copia, reintentar no deja dos', async () => {
+    const sheet = open({ note: await seedNote('viejo') })
+    elsewhere({ body: 'otro' })
+    db.loseNextInsertResponse()
+    await write(sheet, 'el mío')
+    await write(sheet, 'el mío, sigo')
+    expect(bodies()).toEqual(['otro', 'el mío, sigo'])
+  })
+})

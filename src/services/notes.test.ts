@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OFFLINE } from '@/test/fakeDb'
-import { createNote, deleteNote, listNotes, NoteGoneError, noteExists, restoreNote, updateNote } from './notes'
+import { createNote, deleteNote, listNotes, NoteGoneError, noteExists, restoreNote, saveNoteText, setNotePinned } from './notes'
 
 const db = await vi.hoisted(async () => (await import('@/test/fakeDb')).createFakeDb())
 vi.mock('@/lib/supabase', () => ({ supabase: db.client }))
@@ -21,7 +21,7 @@ describe('notas en la base', () => {
 
   it('deshacer un borrado devuelve la misma nota, con su id, fechas y lista', async () => {
     const created = await createNote('u', { body: '', items: [{ text: 'leche', done: true }], goalId: 'g1' })
-    const note = await updateNote(created.id, { pinned: true })
+    const note = await setNotePinned(created.id, true)
     await deleteNote(note.id)
     expect(await listNotes('u')).toEqual([])
     await restoreNote(note)
@@ -30,8 +30,8 @@ describe('notas en la base', () => {
 
   it('fijar no cambia la fecha de edición; escribir sí', async () => {
     const note = await createNote('u', { body: 'a' })
-    expect((await updateNote(note.id, { pinned: true })).updatedAt).toBe(note.updatedAt)
-    expect((await updateNote(note.id, { body: 'b' })).updatedAt).not.toBe(note.updatedAt)
+    expect((await setNotePinned(note.id, true)).updatedAt).toBe(note.updatedAt)
+    expect((await saveNoteText(note, { ...note, body: 'b' })).updatedAt).not.toBe(note.updatedAt)
   })
 
   it('un borrado rechazado se lanza', async () => {
@@ -70,7 +70,7 @@ describe('repetir un alta que ya había llegado', () => {
 })
 
 describe('dar una nota por eliminada', () => {
-  const update = () => updateNote('no-esta', { body: 'x' })
+  const update = () => setNotePinned('no-esta', true)
 
   it('con la misma sesión antes y después, sí', async () => {
     await expect(update()).rejects.toBeInstanceOf(NoteGoneError)

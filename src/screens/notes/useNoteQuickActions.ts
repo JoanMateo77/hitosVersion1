@@ -1,6 +1,6 @@
 import type { Note } from '@/lib/types'
 import { useToast } from '@/app/toast'
-import { setNoteArchived, updateNote } from '@/services/notes'
+import { setNoteArchived, setNotePinned } from '@/services/notes'
 import { noteErrorMessage } from '@/screens/notes/noteUi'
 
 /** Fijar y archivar desde la tarjeta: se ve al instante y vuelve si no se guardó. */
@@ -20,7 +20,7 @@ export function useNoteQuickActions(upsert: (note: Note) => void) {
 
   function togglePin(note: Note) {
     const pinned = !note.pinned
-    void apply(note, { ...note, pinned }, () => updateNote(note.id, { pinned }))
+    void apply(note, { ...note, pinned }, () => setNotePinned(note.id, pinned))
   }
 
   function setArchived(note: Note, archived: boolean, undoable = true) {

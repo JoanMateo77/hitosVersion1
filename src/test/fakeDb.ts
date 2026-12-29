@@ -28,6 +28,7 @@ export function createFakeDb() {
   let clock = 0
   let beforeUpdate: (() => void) | null = null
   let beforeMatching: { when: (patch: Row) => boolean; change: () => void } | null = null
+  let loseInsert = false
   const uniques = new Map<string, (rows: Row[]) => boolean>()
 
   const rows = (table: string): Row[] => {
@@ -60,6 +61,10 @@ export function createFakeDb() {
         const row = { id: `${table}-${++nextId}`, created_at: at, updated_at: at, ...DEFAULTS[table], ...payload }
         rows(table).push(row)
         hit = [row]
+        if (loseInsert) {
+          loseInsert = false
+          return { data: null, error: OFFLINE }
+        }
       } else if (op === 'upsert' && Array.isArray(payload)) {
         const key = (row: Row) => conflict.split(',').map((c) => row[c]).join()
         for (const row of payload as Row[]) {
@@ -154,6 +159,10 @@ export function createFakeDb() {
     beforeUpdateWhere(when: (patch: Row) => boolean, change: () => void) {
       beforeMatching = { when, change }
     },
+    /** El próximo insert llega a la base, pero su respuesta se pierde. */
+    loseNextInsertResponse() {
+      loseInsert = true
+    },
     /** Índice único parcial: un update que deje la tabla sin cumplir `holds` se rechaza con 23505. */
     unique(table: string, holds: (rows: Row[]) => boolean) {
       uniques.set(table, holds)
@@ -170,6 +179,7 @@ export function createFakeDb() {
       beforeUpdate = null
       beforeMatching = null
       uniques.clear()
+      loseInsert = false
       viewer = null
       sessionUser = 'user-a'
       gate = Promise.resolve()

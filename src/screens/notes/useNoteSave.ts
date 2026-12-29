@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import type { Note, NoteItem } from '@/lib/types'
-import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
+import { createNote, deleteNote, NoteChangedError, NoteGoneError, saveNoteText, type NoteText } from '@/services/notes'
 import { isBlankNote, sameNoteText } from '@/domain/notes'
 import { clearNoteDraft, findNoteDraft, listNoteDrafts, MAX_SENT, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
 import { isUuid } from '@/lib/uuid'
@@ -194,13 +194,15 @@ export function useNoteSave({
       if (before !== null && keepBlank && blank && createdHere) return before
       setStatus('saving')
       const pending = readDraft()
-      const sent = pending?.sent
+      const sent = [...(pending?.sent ?? []), ...(line.sent ?? [])]
       if (pending) saveNoteDraft({ ...pending, sent: [...(pending.sent ?? []), content].slice(-MAX_SENT) })
+      line.sent = [...(line.sent ?? []), content].slice(-MAX_SENT)
       const id = isUuid(draftId) ? draftId : undefined
       const result = before === null
         ? await createNote(userId, { ...content, id, goalId: newGoalId, sent })
-        : await updateNote(before.id, content)
+        : await saveNoteText(before, content, sent).catch((err: unknown) => keepBoth(err, before, content, sent))
       line.doubtful = false
+      line.sent = undefined
       remember(result)
       setStatus('saved')
       settleDraft(result, before)
@@ -214,6 +216,19 @@ export function useNoteSave({
         line.pending--
       })
     return run
+  }
+
+  /** La nota cambió en otro dispositivo: aquella versión se queda y lo escrito aquí sigue en una nota aparte. */
+  async function keepBoth(err: unknown, before: Note, content: NoteText, sent: NoteText[]): Promise<Note> {
+    if (!(err instanceof NoteChangedError)) throw err
+    const { goalId, place, area } = err.current
+    line.copyId ??= crypto.randomUUID?.()
+    const copy = await createNote(userId, { ...content, id: line.copyId, goalId, place, area, sent })
+    line.copyId = undefined
+    clearNoteDraft(userId, before.id, before.goalId)
+    onChange(err.current)
+    toast('Esta nota cambió en otro dispositivo. Lo que escribiste quedó en una nota aparte.', 'warning')
+    return copy
   }
 
   /** Guardado que no espera nadie: si falla, el borrador ya está escrito. */

@@ -1,4 +1,5 @@
 import type { Note } from '@/lib/types'
+import type { NoteText } from '@/services/notes'
 
 /** Guardados de una nota en esta pestaña; los comparten todas las hojas que la abran. */
 export interface NoteLine {
@@ -9,6 +10,10 @@ export interface NoteLine {
   saved: Note | null
   /** Un envío falló y pudo haber llegado: hasta el próximo éxito, `saved` no es seguro. */
   doubtful?: boolean
+  /** Lo enviado y sin confirmar, aunque el navegador no deje guardar borradores. */
+  sent?: NoteText[]
+  /** Id de la nota aparte que nace de un choque: reintentarla no crea dos. */
+  copyId?: string
 }
 
 /** Tope de notas recordadas; las que tienen envíos pendientes no se sueltan. */

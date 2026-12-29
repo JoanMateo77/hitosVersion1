@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Note, NoteItem } from '@/lib/types'
+import { NoteChangedError } from '@/services/notes'
 import { createCardToggleQueue } from './cardToggleQueue'
 
 function note(items: NoteItem[]): Note {
@@ -30,12 +31,12 @@ const three = () =>
 function fakeSave(fail: Set<number> = new Set()) {
   const calls: { items: NoteItem[]; resolve: () => void }[] = []
   let n = 0
-  const save = (id: string, items: NoteItem[]) =>
+  const save = (base: Note, items: NoteItem[]) =>
     new Promise<Note>((resolve, reject) => {
       const call = n++
       calls.push({
         items,
-        resolve: () => (fail.has(call) ? reject(new Error('offline')) : resolve({ ...note(items), id, updatedAt: 'server' })),
+        resolve: () => (fail.has(call) ? reject(new Error('offline')) : resolve({ ...note(items), id: base.id, updatedAt: 'server' })),
       })
     })
   return { save, calls }
@@ -97,5 +98,26 @@ describe('createCardToggleQueue', () => {
     await flush()
     expect(failures).toHaveLength(1)
     expect(doneOf(shown.at(-1))).toEqual([false, false, false])
+  })
+
+  it('si la lista cambió en otro dispositivo muestra esa versión y no la pisa', async () => {
+    const remote = { ...three(), items: [{ text: 'nueva', done: false }], updatedAt: 'otro' }
+    const bases: string[] = []
+    const shown: Note[] = []
+    const q = createCardToggleQueue(
+      async (base) => {
+        bases.push(base.updatedAt)
+        throw new NoteChangedError(remote)
+      },
+      (n) => shown.push(n),
+      () => undefined,
+    )
+    q.toggle(three(), 0)
+    q.toggle(three(), 1)
+    await flush()
+    await flush()
+    expect(shown.at(-1)?.items).toEqual(remote.items)
+    // El segundo toque ya parte de la versión nueva.
+    expect(bases).toEqual(['2026-11-01T10:00:00.000Z', 'otro'])
   })
 })
