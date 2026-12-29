@@ -11,11 +11,17 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3'
 import { digestBody, digestDue } from './digest.ts'
+import { groupByUser, localNow, type PushSub } from './reminders.ts'
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 )
+
+/** Un servicio push que no contesta no detiene los avisos de los demás. */
+const SEND_TIMEOUT_MS = 5000
+const PAGE = 1000
+const USERS_AT_ONCE = 20
 
 webpush.setVapidDetails(
   Deno.env.get('VAPID_SUBJECT') ?? 'mailto:hola@example.com',
@@ -23,33 +29,9 @@ webpush.setVapidDetails(
   Deno.env.get('VAPID_PRIVATE_KEY')!,
 )
 
-/** "HH:MM" y "YYYY-MM-DD" locales para una zona horaria dada. */
-function localNow(tz: string): { date: string; hhmm: string } {
-  const now = new Date()
-  const date = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now)
-  const hhmm = new Intl.DateTimeFormat('es', {
-    timeZone: tz,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(now)
-  return { date, hhmm }
-}
-
 function minutesOf(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number)
   return h * 60 + m
-}
-
-interface PushSub {
-  endpoint: string
-  p256dh: string
-  auth: string
 }
 
 /** Envía el payload a cada suscripción y limpia las muertas. Devuelve cuántos push salieron. */
@@ -60,6 +42,7 @@ async function sendToSubs(subs: PushSub[], payload: string): Promise<number> {
       await webpush.sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
         payload,
+        { timeout: SEND_TIMEOUT_MS },
       )
       delivered++
     } catch (err) {
@@ -136,14 +119,18 @@ async function sendDigest(userId: string, subs: PushSub[], date: string, nowMin:
   // Se marca como enviado ANTES de enviar: el cron corre cada 5 min y la ventana es de
   // 10, así que si el update fallara tras enviar, el usuario recibiría el push repetido.
   // Trade-off: si el envío falla, no se reintenta hoy (mejor perder un aviso que duplicarlo).
-  const { error: markErr } = await supabase
+  // La condición decide quién lo envía si dos ejecuciones del cron se cruzan.
+  const { data: marked, error: markErr } = await supabase
     .from('profiles')
     .update({ daily_digest_sent_on: date })
     .eq('id', userId)
+    .or(`daily_digest_sent_on.is.null,daily_digest_sent_on.neq.${date}`)
+    .select('id')
   if (markErr) {
     console.error('digest: no se pudo marcar como enviado', userId, markErr.message)
     return 0
   }
+  if (marked.length === 0) return 0
 
   const { title, body } = digestBody(goals.map((g) => g.title as string), sessionsToday)
   return sendToSubs(subs, JSON.stringify({ title, body, url: '/', tag: 'daily-digest' }))
@@ -159,6 +146,7 @@ interface SessionRow {
 }
 
 async function remindSession(
+  userId: string,
   sess: SessionRow,
   userSubs: PushSub[],
 ): Promise<number> {
@@ -166,8 +154,19 @@ async function remindSession(
     .from('goals')
     .select('title, status')
     .eq('id', sess.goal_id)
-    .single()
+    .eq('user_id', userId)
+    .maybeSingle()
   if (goal?.status !== 'active') return 0
+
+  // Igual que el resumen: se marca antes de enviar, y solo si nadie lo hizo ya.
+  const { data: marked, error } = await supabase
+    .from('sessions')
+    .update({ reminded_at: new Date().toISOString() })
+    .eq('id', sess.id)
+    .is('reminded_at', null)
+    .select('id')
+  if (error) throw new Error(error.message)
+  if (marked.length === 0) return 0
 
   const target =
     sess.target_kind === 'time'
@@ -180,20 +179,19 @@ async function remindSession(
     tag: `session-${sess.id}`,
   })
 
-  const count = await sendToSubs(userSubs, payload)
-  await supabase
-    .from('sessions')
-    .update({ reminded_at: new Date().toISOString() })
-    .eq('id', sess.id)
-  return count
+  return sendToSubs(userSubs, payload)
 }
 
 async function remindUser(userId: string, userSubs: PushSub[]): Promise<number> {
-  const tz = (userSubs[0] as { profiles?: { tz?: string } }).profiles?.tz ?? 'UTC'
-  const { date, hhmm } = localNow(tz)
-  const nowMin = minutesOf(hhmm)
+  const { data: profile, error: profileErr } = await supabase
+    .from('profiles')
+    .select('tz')
+    .eq('id', userId)
+    .maybeSingle()
+  if (profileErr) throw new Error(profileErr.message)
+  const { date, minutes: nowMin } = localNow(profile?.tz, new Date())
 
-  const { data: sessions } = await supabase
+  const { data: sessions, error: sessionsErr } = await supabase
     .from('sessions')
     .select('id, goal_id, planned_time, target_kind, target_value, unit')
     .eq('user_id', userId)
@@ -201,44 +199,66 @@ async function remindUser(userId: string, userSubs: PushSub[]): Promise<number> 
     .eq('status', 'pending')
     .is('reminded_at', null)
     .not('planned_time', 'is', null)
+  if (sessionsErr) throw new Error(sessionsErr.message)
 
-  const due = (sessions ?? []).filter((sess) => {
+  const due = sessions.filter((sess) => {
     const planned = minutesOf((sess.planned_time as string).slice(0, 5))
     // Ventana: desde la hora planificada hasta 10 min después.
     return nowMin >= planned && nowMin <= planned + 10
   })
-  const counts = await Promise.all(due.map((sess) => remindSession(sess, userSubs)))
+  const counts = await Promise.all(due.map((sess) => remindSession(userId, sess, userSubs)))
   const sent = counts.reduce((acc, n) => acc + n, 0)
 
   return sent + (await sendDigest(userId, userSubs, date, nowMin))
 }
 
+async function listSubscriptions(): Promise<(PushSub & { user_id: string })[]> {
+  const all: (PushSub & { user_id: string })[] = []
+  for (;;) {
+    const { data, error } = await supabase
+      .from('push_subscriptions')
+      .select('user_id, endpoint, p256dh, auth')
+      // Los más recientes primero: son los que quedan si una cuenta pasa del tope.
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(all.length, all.length + PAGE - 1)
+    if (error) throw new Error(error.message)
+    all.push(...data)
+    if (data.length < PAGE) return all
+  }
+}
+
 Deno.serve(async (req) => {
   // Solo el cron (o tú) puede invocarla: secreto compartido en el header.
-  if (req.headers.get('x-cron-key') !== Deno.env.get('CRON_SECRET')) {
+  const secret = Deno.env.get('CRON_SECRET')
+  if (!secret || req.headers.get('x-cron-key') !== secret) {
     return new Response('No autorizado', { status: 401 })
   }
 
-  const { data: subs, error } = await supabase
-    .from('push_subscriptions')
-    .select('user_id, endpoint, p256dh, auth, profiles!inner(tz)')
-  if (error) return new Response(error.message, { status: 500 })
-
-  const byUser = new Map<string, typeof subs>()
-  for (const s of subs ?? []) {
-    const list = byUser.get(s.user_id) ?? []
-    list.push(s)
-    byUser.set(s.user_id, list)
+  let users: [string, PushSub[]][]
+  try {
+    users = [...groupByUser(await listSubscriptions())]
+  } catch (err) {
+    console.error('no se pudieron leer las suscripciones', err)
+    return new Response('Error interno', { status: 500 })
   }
 
-  // Cada usuario es independiente: se procesan en paralelo. Dentro de un usuario, el
-  // digest se envía después de los recordatorios de sesión (y marca-antes-de-enviar).
-  const perUser = await Promise.all(
-    [...byUser].map(([userId, userSubs]) => remindUser(userId, userSubs)),
-  )
-  const sent = perUser.reduce((acc, n) => acc + n, 0)
+  let sent = 0
+  let failed = 0
+  for (let i = 0; i < users.length; i += USERS_AT_ONCE) {
+    const batch = users.slice(i, i + USERS_AT_ONCE)
+    // Lo que le falle a una persona no deja sin avisos a las demás.
+    const results = await Promise.allSettled(batch.map(([userId, subs]) => remindUser(userId, subs)))
+    results.forEach((r, j) => {
+      if (r.status === 'fulfilled') sent += r.value
+      else {
+        failed++
+        console.error('recordatorios: falló una cuenta', batch[j][0], r.reason)
+      }
+    })
+  }
 
-  return new Response(JSON.stringify({ sent }), {
+  return new Response(JSON.stringify({ sent, failed }), {
     headers: { 'Content-Type': 'application/json' },
   })
 })
