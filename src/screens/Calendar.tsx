@@ -80,7 +80,7 @@ import {
   setSessionPlannedTime,
   skipSession,
   unskipSession,
-  SESSION_CHANGED_MESSAGE,
+  SessionChangedError,
 } from '@/services/sessions'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { goalAccent } from '@/lib/goalAccent'
@@ -148,13 +148,6 @@ function timeSavedMessage(time: string | null, block: ScheduleBlock | null, allD
   if (!block) return `Hora fijada: ${formatTime12(time)}.`
   if (allDays) return `Listo: ${formatTime12(time)} en todos los días de esta meta.`
   return `Listo: todos los ${WEEKDAY_PLURALS[block.weekday]} a las ${formatTime12(time)}.`
-}
-
-/** Sin la migración 0017 o si la sesión cambió, el servicio avisa con un mensaje propio: se muestra tal cual. */
-function skipError(err: unknown, fallback: string): string {
-  return err instanceof Error && (err.message.includes('0017') || err.message === SESSION_CHANGED_MESSAGE)
-    ? err.message
-    : friendlyError(err, fallback)
 }
 
 /** ¿Pantalla de escritorio? Sin matchMedia (entornos raros) se asume móvil. */
@@ -638,7 +631,7 @@ export function Calendar() {
 
   /** Si la sesión cambió en otro lado, relee las del rango para mostrar su estado real. */
   async function refreshIfChanged(err: unknown) {
-    if (!(err instanceof Error) || err.message !== SESSION_CHANGED_MESSAGE) return
+    if (!(err instanceof SessionChangedError)) return
     const fresh = await listSessionsInRange(userId, from, to).catch(() => null)
     if (fresh) setSessions(fresh)
   }
@@ -658,24 +651,24 @@ export function Calendar() {
         toast('Esta sesión ya cambió.')
         return
       }
-      const updated = await skipSession(session.id)
+      const updated = await skipSession(session)
       setSessions((prev) => prev.map((sx) => (sx.id === updated.id ? updated : sx)))
       toast('Saltado. Tu racha no se rompe.', 'success')
     } catch (err) {
       await refreshIfChanged(err)
-      toast(skipError(err, 'No se pudo saltar el día.'))
+      toast(friendlyError(err, 'No se pudo saltar el día.'))
     }
   }
 
   async function unskipDay(it: DayAgendaSession) {
     if (!it.session) return
     try {
-      const updated = await unskipSession(it.session.id)
+      const updated = await unskipSession(it.session)
       setSessions((prev) => prev.map((sx) => (sx.id === updated.id ? updated : sx)))
       toast('Salto deshecho.', 'success')
     } catch (err) {
       await refreshIfChanged(err)
-      toast(skipError(err, 'No se pudo deshacer el salto.'))
+      toast(friendlyError(err, 'No se pudo deshacer el salto.'))
     }
   }
 
@@ -784,7 +777,7 @@ export function Calendar() {
    */
   async function materializeSession(it: DayAgendaSession, day: string): Promise<Session | null> {
     if (it.session || !it.block) return it.session
-    const generated = await generateSessionsForDate(userId, day, [it.block])
+    const generated = await generateSessionsForDate(userId, day, [it.goal], [it.block])
     // Lo leído es lo real: reemplaza las conocidas (pudieron cambiar en otro lado) y suma las nuevas.
     setSessions((prev) => {
       const fresh = new Map(generated.map((s) => [s.id, s] as const))

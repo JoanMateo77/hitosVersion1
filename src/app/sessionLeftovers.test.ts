@@ -46,7 +46,6 @@ const ACCOUNT_SESSION = [
   'logralo.event-edit.new-2026-01-01',
   'logralo.coach-nudge.g1.2026-01-01',
   'logralo:onboarding-goto-wizard',
-  'logralo.backfill-v1',
 ]
 const DEVICE_LOCAL = ['hito-theme', 'logralo-learn-mode', 'logralo.dayplan.auto', 'logralo.tour.organizar-ia', 'hito.hint.x']
 

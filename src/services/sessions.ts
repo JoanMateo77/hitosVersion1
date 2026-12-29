@@ -1,8 +1,19 @@
-import type { ScheduleBlock, Session, SessionStatus, TargetKind } from '@/lib/types'
-import { weekdayMon0 } from '@/domain/commitment'
+import type { Goal, ScheduleBlock, Session, SessionStatus, TargetKind } from '@/lib/types'
+import { activeBlocksOf, dueBlocksForDate } from '@/domain/sessions'
 import type { SessionSync } from '@/domain/scheduleEdit'
 import { supabase } from '@/lib/supabase'
 import { shortTime } from '@/domain/timeFormat'
+import {
+  applySessionEvent,
+  isAlreadyDone,
+  isSameRun,
+  type SessionClock,
+  type SessionEvent,
+  type SessionOutcome,
+} from '@/domain/sessionMachine'
+import { isUniqueViolation, UserMessageError } from '@/lib/errors'
+import { DEFAULT_FOCUS_MIN } from '@/domain/taskFocus'
+import { findOtherTimers, pauseOtherTimers } from '@/services/taskFocus'
 
 interface SessionRow {
   id: string
@@ -63,19 +74,29 @@ export async function listSessionsInRange(
   fromISO: string,
   toISO: string,
 ): Promise<Session[]> {
-  const { data, error } = await supabase
-    .from('sessions')
-    .select('*')
-    .eq('user_id', userId)
-    .gte('session_date', fromISO)
-    .lte('session_date', toISO)
-    .order('session_date', { ascending: true })
-  if (error) throw new Error(error.message)
-  return (data as SessionRow[]).map(mapSession)
+  const rows: SessionRow[] = []
+  // La API corta cada respuesta en PAGE filas sin avisar, y las que faltan son las más recientes.
+  for (let page: SessionRow[] | null = null; page === null || page.length === PAGE; ) {
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('*')
+      .eq('user_id', userId)
+      .gte('session_date', fromISO)
+      .lte('session_date', toISO)
+      .order('session_date', { ascending: true })
+      .order('id', { ascending: true })
+      .range(rows.length, rows.length + PAGE - 1)
+    if (error) throw new Error(error.message)
+    page = data as SessionRow[]
+    rows.push(...page)
+  }
+  return rows.map(mapSession)
 }
 
+const PAGE = 1000
+
 /**
- * Genera las sesiones del día desde los bloques comprometidos. Idempotente:
+ * Genera las sesiones del día desde los bloques de las metas activas. Idempotente:
  * el índice único (schedule_id, session_date) + ignoreDuplicates hace que
  * generaciones concurrentes (StrictMode, multi-pestaña) no dupliquen filas.
  * Devuelve las sesiones del día ya generadas.
@@ -83,9 +104,10 @@ export async function listSessionsInRange(
 export async function generateSessionsForDate(
   userId: string,
   dateISO: string,
+  goals: Pick<Goal, 'id' | 'status'>[],
   blocks: ScheduleBlock[],
 ): Promise<Session[]> {
-  const due = blocks.filter((b) => b.weekday === weekdayMon0(dateISO))
+  const due = dueBlocksForDate(activeBlocksOf(goals, blocks), dateISO)
   if (due.length > 0) {
     const rows = due.map((b) => ({
       goal_id: b.goalId,
@@ -126,53 +148,107 @@ async function patchSession(sessionId: string, patch: Record<string, unknown>): 
   return mapSession(data as SessionRow)
 }
 
-/**
- * Una sola sesión corriendo a la vez: arrancar (o reanudar) una pausa
- * automáticamente cualquier otra que esté en marcha, como un reproductor.
- */
-async function pauseOtherRunning(userId: string, exceptId: string): Promise<void> {
-  const { error } = await supabase
+/** Mensaje cuando la sesión ya no está en el estado esperado (cambió en otro lado). */
+export const SESSION_CHANGED_MESSAGE = 'Esta sesión cambió en otra pantalla. Ya ves cómo quedó.'
+
+/** El evento no aplica a la sesión como está en la base; `current` es esa versión (null = se borró). */
+export class SessionChangedError extends UserMessageError {
+  constructor(readonly current: Session | null) {
+    super(SESSION_CHANGED_MESSAGE)
+    this.name = 'SessionChangedError'
+  }
+}
+
+const COLUMNS = {
+  status: 'status',
+  startedAt: 'started_at',
+  endedAt: 'ended_at',
+  pausedAt: 'paused_at',
+  pausedTotalSeconds: 'paused_total_seconds',
+  actualValue: 'actual_value',
+} as const
+const CLOCK_FIELDS = Object.keys(COLUMNS) as (keyof typeof COLUMNS)[]
+
+/** El update solo entra si la fila sigue siendo la que se leyó; null = cambió entre medio. */
+async function replaceClock(seen: Session, next: SessionClock): Promise<Session | null> {
+  const changed = CLOCK_FIELDS.filter((f) => next[f] !== seen[f])
+  let query = supabase
     .from('sessions')
-    .update({ paused_at: new Date().toISOString() })
-    .eq('user_id', userId)
-    .eq('status', 'running')
-    .is('paused_at', null)
-    .neq('id', exceptId)
-  if (error) throw new Error(error.message)
+    .update(Object.fromEntries(changed.map((f) => [COLUMNS[f], next[f]])))
+    .eq('id', seen.id)
+  for (const f of CLOCK_FIELDS) {
+    // El contador se guarda aparte mientras se cuenta: no decide si es la misma versión.
+    if (f === 'actualValue') continue
+    query = seen[f] === null ? query.is(COLUMNS[f], null) : query.eq(COLUMNS[f], seen[f])
+  }
+  const { data, error } = await query.select('*').maybeSingle()
+  if (error) throw Object.assign(new Error(error.message), { code: error.code })
+  return data ? mapSession(data as SessionRow) : null
 }
 
-/** Arranca el cronómetro (pausando cualquier otra sesión en marcha). */
-export async function startSession(userId: string, sessionId: string): Promise<Session> {
-  await pauseOtherRunning(userId, sessionId)
-  return patchSession(sessionId, { started_at: new Date().toISOString(), status: 'running' })
+/**
+ * Único camino para cambiar el estado de una sesión. `seen` es lo que la pantalla
+ * mostraba: si otra pantalla ya hizo lo mismo se acepta, si solo movió la pausa se
+ * recalcula, y si la sesión pasó a otra cosa no se pisa.
+ */
+async function changeSession(seen: Session, event: SessionEvent): Promise<Session> {
+  let current = seen
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const next = applySessionEvent(current, event)
+    const written = next && (await replaceClock(current, next))
+    if (written) return written
+    const fresh = await getSession(seen.id)
+    if (fresh && isAlreadyDone(fresh, event)) return fresh
+    if (!fresh || !isSameRun(fresh, seen) || !applySessionEvent(fresh, event)) throw new SessionChangedError(fresh)
+    current = fresh
+  }
+  throw new SessionChangedError(current)
 }
 
-export function pauseSession(sessionId: string, pausedAtISO: string): Promise<Session> {
-  return patchSession(sessionId, { paused_at: pausedAtISO })
+/** Con la migración 0024 la base rechaza dos relojes a la vez: se pausa el que se coló y se repite. */
+async function runAlone(s: Session, event: SessionEvent): Promise<Session> {
+  const pauseOthers = async () =>
+    pauseOtherTimers(await findOtherTimers(s.userId, { sessionId: s.id }), event.now, DEFAULT_FOCUS_MIN)
+  await pauseOthers()
+  try {
+    return await changeSession(s, event)
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err
+    await pauseOthers()
+    return changeSession(s, event)
+  }
 }
 
-/** Reanuda: el dominio calcula el total acumulado; acá solo se persiste. */
-export async function resumeSession(
-  userId: string,
-  sessionId: string,
-  pausedTotalSeconds: number,
-): Promise<Session> {
-  await pauseOtherRunning(userId, sessionId)
-  return patchSession(sessionId, { paused_at: null, paused_total_seconds: pausedTotalSeconds })
-}
+/** Arranca el cronómetro (pausando lo demás que esté corriendo). */
+export const startSession = (s: Session) => runAlone(s, { type: 'START', now: new Date() })
+
+export const pauseSession = (s: Session) => changeSession(s, { type: 'PAUSE', now: new Date() })
+
+export const resumeSession = (s: Session) => runAlone(s, { type: 'RESUME', now: new Date() })
 
 /** Cierra la sesión con el resultado honesto del usuario. */
-export function finishSession(
-  sessionId: string,
-  result: { status: 'done' | 'partial' | 'missed'; actualValue: number },
-): Promise<Session> {
-  return patchSession(sessionId, {
-    status: result.status,
-    actual_value: result.actualValue,
-    ended_at: new Date().toISOString(),
-    paused_at: null,
-  })
+export const finishSession = (s: Session, result: { status: SessionOutcome; actualValue: number }) =>
+  changeSession(s, { type: 'FINISH', now: new Date(), outcome: result.status, value: result.actualValue })
+
+/** Retoma una sesión cerrada: el rato que estuvo cerrada cuenta como pausa. */
+export const continueSession = (s: Session) => runAlone(s, { type: 'CONTINUE', now: new Date() })
+
+/** Deshace un cierre (ej. check rápido por error): vuelve a pendiente. */
+export const reopenSession = (s: Session) => changeSession(s, { type: 'REOPEN', now: new Date() })
+
+/** Salta la sesión de un día: queda neutra para la racha (ni suma ni rompe). */
+export async function skipSession(s: Session): Promise<Session> {
+  try {
+    return await changeSession(s, { type: 'SKIP', now: new Date() })
+  } catch (err) {
+    // Sin la migración 0017 la columna no admite 'skipped' (check_violation).
+    if ((err as { code?: string }).code !== '23514') throw err
+    throw new UserMessageError('Falta aplicar la migración 0017 para saltar días.')
+  }
 }
+
+/** Deshace el salto: la sesión vuelve a pendiente. */
+export const unskipSession = (s: Session) => changeSession(s, { type: 'UNSKIP', now: new Date() })
 
 /** Guarda el contador de una sesión en curso; si ya se cerró, no pisa el resultado. */
 export async function saveSessionCount(sessionId: string, value: number): Promise<void> {
@@ -206,95 +282,19 @@ export async function listAccomplishments(goalId: string, limit = 30): Promise<S
 }
 
 /**
- * Retomar una sesión cerrada HOY conservando lo trabajado: el rato que estuvo
- * cerrada cuenta como pausa, así el reloj continúa donde quedó (ej. 7 de 90).
- * Si nunca tuvo cronómetro (check rápido), arranca de cero ahora.
- */
-export async function resumeClosedSession(s: Session): Promise<Session> {
-  await pauseOtherRunning(s.userId, s.id)
-  if (!s.startedAt) {
-    return patchSession(s.id, {
-      status: 'running',
-      started_at: new Date().toISOString(),
-      ended_at: null,
-      actual_value: null,
-      paused_at: null,
-      paused_total_seconds: 0,
-    })
-  }
-  const gap = s.endedAt
-    ? Math.max(0, Math.floor((Date.now() - new Date(s.endedAt).getTime()) / 1000))
-    : 0
-  return patchSession(s.id, {
-    status: 'running',
-    ended_at: null,
-    actual_value: null,
-    paused_at: null,
-    paused_total_seconds: s.pausedTotalSeconds + gap,
-  })
-}
-
-/** Deshace un cierre (ej. check rápido por error): vuelve a pendiente. */
-export function reopenSession(sessionId: string): Promise<Session> {
-  return patchSession(sessionId, {
-    status: 'pending',
-    actual_value: null,
-    started_at: null,
-    ended_at: null,
-    paused_at: null,
-    paused_total_seconds: 0,
-  })
-}
-
-/**
- * Cambia el estado de "saltada". Sin la migración 0017 el check de estado
- * rechaza 'skipped' (23514, check_violation): se avisa con un mensaje claro.
- */
-async function setSkipStatus(sessionId: string, status: 'skipped' | 'pending'): Promise<Session> {
-  // Guarda de estado: solo se salta una pendiente y solo se deshace una
-  // saltada. Si la sesión cambió en otro lado (Hoy, otro dispositivo), no se
-  // pisa: no hay fila que coincida y se avisa.
-  const from = status === 'skipped' ? 'pending' : 'skipped'
-  const { data, error } = await supabase
-    .from('sessions')
-    .update({ status })
-    .eq('id', sessionId)
-    .eq('status', from)
-    .select('*')
-    .maybeSingle()
-  if (error) {
-    if (error.code === '23514') throw new Error('Falta aplicar la migración 0017 para saltar días.')
-    throw new Error(error.message)
-  }
-  if (!data) throw new Error(SESSION_CHANGED_MESSAGE)
-  return mapSession(data as SessionRow)
-}
-
-/** Mensaje cuando la sesión ya no está en el estado esperado (cambió en otro lado). */
-export const SESSION_CHANGED_MESSAGE = 'Esta sesión ya cambió. Actualizamos la agenda.'
-
-/** Salta la sesión de un día: queda neutra para la racha (ni suma ni rompe). */
-export function skipSession(sessionId: string): Promise<Session> {
-  return setSkipStatus(sessionId, 'skipped')
-}
-
-/** Deshace el salto: la sesión vuelve a pendiente. */
-export function unskipSession(sessionId: string): Promise<Session> {
-  return setSkipStatus(sessionId, 'pending')
-}
-
-/**
  * Sesiones que quedaron corriendo de días anteriores: se cierran solas como
  * "sin confirmar" para no bloquear el día nuevo (spec 4.2).
  */
 export async function closeStaleSessions(userId: string, beforeISO: string): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('sessions')
-    .update({ status: 'unconfirmed', ended_at: new Date().toISOString(), paused_at: null })
+    .select('*')
     .eq('user_id', userId)
     .eq('status', 'running')
     .lt('session_date', beforeISO)
   if (error) throw new Error(error.message)
+  const now = new Date()
+  await Promise.all((data as SessionRow[]).map((row) => changeSession(mapSession(row), { type: 'EXPIRE', now })))
 }
 
 /** Sesión espontánea de hoy ("¿una sesión extra?"). */

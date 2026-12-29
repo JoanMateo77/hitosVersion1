@@ -6,7 +6,6 @@ import { WIZARD_DRAFT_KEY } from '@/lib/wizardDraft'
 export const GOAL_EDIT_DRAFT_PREFIX = 'logralo.goal-edit.'
 export const EVENT_EDIT_DRAFT_PREFIX = 'logralo.event-edit.'
 export const COACH_NUDGE_PREFIX = 'logralo.coach-nudge.'
-export const BACKFILL_KEY = 'logralo.backfill-v1'
 export const LEARN_READ_KEY = 'logralo-learn-read'
 
 const OWNER_KEY = 'logralo.data-owner'
@@ -22,7 +21,7 @@ interface Area {
 const AREAS: Area[] = [
   {
     storage: () => sessionStorage,
-    keys: [WIZARD_DRAFT_KEY, GOTO_WIZARD_KEY, BACKFILL_KEY],
+    keys: [WIZARD_DRAFT_KEY, GOTO_WIZARD_KEY],
     prefixes: [GOAL_EDIT_DRAFT_PREFIX, EVENT_EDIT_DRAFT_PREFIX, COACH_NUDGE_PREFIX],
   },
   { storage: () => localStorage, keys: [LEARN_READ_KEY], prefixes: [] },

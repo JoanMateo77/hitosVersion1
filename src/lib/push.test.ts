@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase', () => ({
 }))
 
 vi.stubEnv('VITE_VAPID_PUBLIC_KEY', 'BEl6')
-const { PUSH_REMOVAL_LIMIT_MS, disablePush, enablePush, getPushState } = await import('./push')
+const { PUSH_REMOVAL_LIMIT_MS, disablePush, enablePush, getPushState, syncTimezone } = await import('./push')
 const { signOut } = await import('@/services/auth')
 
 /** Navegador con una sola suscripción posible, como el real. */
@@ -249,5 +249,16 @@ describe('recordatorios push', () => {
     await expect(done).resolves.toBeUndefined()
     expect(atSignOut.rows).toBe(0)
     vi.useRealTimers()
+  })
+})
+
+describe('zona horaria', () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+  it.each([[null], ['Pacific/Kiritimati']])('la guarda si el perfil tenía %s', async (before) => {
+    db.reset()
+    db.seed('profiles', { id: 'user-a', tz: before })
+    await syncTimezone('user-a')
+    expect(db.rows('profiles')[0].tz).toBe(tz)
   })
 })

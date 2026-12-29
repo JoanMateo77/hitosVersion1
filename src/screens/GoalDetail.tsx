@@ -210,7 +210,7 @@ async function applyChangesToMilestones(
  */
 async function saveProgressNote(
   userId: string,
-  goalId: string,
+  goal: Goal,
   blocks: ScheduleBlock[],
   defaultMinutes: number,
   note: string,
@@ -218,19 +218,19 @@ async function saveProgressNote(
   const today = todayISO()
   // Idempotente: si hoy es día comprometido y la sesión aún no existía, la
   // crea (así no queda una espontánea duplicada junto a la del horario).
-  const sessions = await generateSessionsForDate(userId, today, blocks)
-  const existing = sessionForNote(sessions, goalId, today)
+  const sessions = await generateSessionsForDate(userId, today, [goal], blocks)
+  const existing = sessionForNote(sessions, goal.id, today)
   if (existing) {
     await setSessionAccomplishment(existing.id, appendAccomplishment(existing.accomplishment, note))
     return
   }
   const ownBlock = blocks.find((b) => b.weekday === weekdayMon0(today)) ?? blocks[0]
-  const created = await createSpontaneousSession(userId, goalId, today, {
+  const created = await createSpontaneousSession(userId, goal.id, today, {
     targetKind: ownBlock?.targetKind ?? 'time',
     targetValue: ownBlock?.targetValue ?? defaultMinutes,
     unit: ownBlock?.unit ?? null,
   })
-  await finishSession(created.id, { status: 'done', actualValue: created.targetValue })
+  await finishSession(created, { status: 'done', actualValue: created.targetValue })
   await setSessionAccomplishment(created.id, appendAccomplishment(null, note))
 }
 
@@ -554,7 +554,7 @@ export function GoalDetail() {
       setGoal(updated)
       if (status === 'active') {
         // Al reactivar, si hoy es día comprometido la sesión vuelve a Hoy.
-        await generateSessionsForDate(userId, todayISO(), blocks).catch(() => {})
+        await generateSessionsForDate(userId, todayISO(), [updated], blocks).catch(() => {})
         toast('Reactivada. Si hoy es tu día comprometido, la sesión ya está en Hoy.', 'success')
       } else if (status === 'paused') {
         toast('Pausada. La retomas cuando quieras.')
@@ -726,7 +726,7 @@ export function GoalDetail() {
       const next = await applyScheduleChange(userId, goal.id, commitDraft, today)
       setBlocks(next)
       setCommitDraft(null)
-      await generateSessionsForDate(userId, today, next).catch(() => {})
+      await generateSessionsForDate(userId, today, [goal], next).catch(() => {})
       toast('Compromiso actualizado.', 'success')
     } catch {
       // Un guardado a medias pudo dejar cambios: la pantalla refleja lo que quedó.
@@ -773,7 +773,7 @@ export function GoalDetail() {
   /** Registra el avance que la persona aceptó en el chat y refresca lo que depende de él. */
   async function logCoachProgress(note: string) {
     if (!goal) return
-    await saveProgressNote(userId, goal.id, blocks, profile.defaultSessionMinutes ?? 25, note)
+    await saveProgressNote(userId, goal, blocks, profile.defaultSessionMinutes ?? 25, note)
     const weekStart = startOfWeek(todayISO())
     const [adv, st, weekSess] = await Promise.all([
       listAccomplishments(goal.id),

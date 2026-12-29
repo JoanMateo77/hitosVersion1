@@ -5,6 +5,7 @@ import type { Note, NoteItem } from '@/lib/types'
 import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
 import { isBlankNote, sameNoteText } from '@/domain/notes'
 import { clearNoteDraft, findNoteDraft, listNoteDrafts, MAX_SENT, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { isUuid } from '@/lib/uuid'
 import { holdDraft, isDraftOpen, isSendingNote, linkNoteLine, openNoteLine } from '@/lib/noteSaves'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
@@ -19,8 +20,6 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
 /** Espera tras la última tecla antes de guardar solo. */
 export const AUTOSAVE_MS = 800
-
-const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i
 
 /** Contenido listo para guardar: título vacío → null, lista sin renglones vacíos. */
 function cleanContent(text: Written) {
@@ -197,7 +196,7 @@ export function useNoteSave({
       const pending = readDraft()
       const sent = pending?.sent
       if (pending) saveNoteDraft({ ...pending, sent: [...(pending.sent ?? []), content].slice(-MAX_SENT) })
-      const id = draftId && UUID.test(draftId) ? draftId : undefined
+      const id = isUuid(draftId) ? draftId : undefined
       const result = before === null
         ? await createNote(userId, { ...content, id, goalId: newGoalId, sent })
         : await updateNote(before.id, content)

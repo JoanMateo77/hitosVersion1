@@ -37,16 +37,6 @@ export async function listMilestones(goalId: string): Promise<Milestone[]> {
   return (data as MilestoneRow[]).map(mapMilestone)
 }
 
-/** Set de goal_ids del usuario que YA tienen hitos (para el backfill). */
-export async function goalIdsWithMilestones(userId: string): Promise<Set<string>> {
-  const { data, error } = await supabase
-    .from('milestones')
-    .select('goal_id')
-    .eq('user_id', userId)
-  if (error) throw new Error(error.message)
-  return new Set((data as { goal_id: string }[]).map((r) => r.goal_id))
-}
-
 export async function createMilestones(
   userId: string,
   goalId: string,

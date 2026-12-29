@@ -161,7 +161,7 @@ export async function syncTimezone(userId: string): Promise<void> {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     if (!tz) return
-    await supabase.from('profiles').update({ tz }).eq('id', userId).neq('tz', tz)
+    await supabase.from('profiles').update({ tz }).eq('id', userId).or(`tz.is.null,tz.neq.${tz}`)
   } catch {
     /* no crítico */
   }

@@ -27,9 +27,11 @@
     "@supabase/supabase-js": "^2.48.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.18.5"
+    "react-router-dom": "^7.18.5",
+    "xstate": "6.0.0-beta.16"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.4.0",
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@eslint/js": "^10.0.1",

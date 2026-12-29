@@ -8,6 +8,14 @@ import { PRIVACY, TERMS } from '@/content/legal'
 import { Auth } from '@/screens/Auth'
 
 const supabaseState = vi.hoisted(() => ({ configured: true }))
+const legal = vi.hoisted(() => ({ ready: true }))
+
+vi.mock('@/content/legalOwner', async (original) => ({
+  ...(await original<typeof import('@/content/legalOwner')>()),
+  get LEGAL_READY() {
+    return legal.ready
+  },
+}))
 
 vi.mock('@/lib/supabase', () => ({
   get isSupabaseConfigured() {
@@ -42,5 +50,13 @@ describe('rutas públicas', () => {
     const html = await render('/', createElement(Auth))
     expect(html).toContain(`href="${PRIVACY.path}"`)
     expect(html).toContain(`href="${TERMS.path}"`)
+  })
+
+  it('sin los datos del responsable no muestra los textos legales ni sus enlaces', async () => {
+    legal.ready = false
+    const [page, auth] = await Promise.all([render(PRIVACY.path, createElement(App)), render('/', createElement(Auth))])
+    legal.ready = true
+    expect(page).not.toContain('[COMPLETAR')
+    expect(auth).not.toContain(`href="${PRIVACY.path}"`)
   })
 })

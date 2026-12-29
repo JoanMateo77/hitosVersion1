@@ -8,6 +8,9 @@ type Result = { data: unknown; error: DbError | null }
 
 export const OFFLINE: DbError = { message: 'TypeError: Failed to fetch' }
 
+/** Tope de filas por respuesta de PostgREST en Supabase. */
+const MAX_ROWS = 1000
+
 /** Columnas que la base rellena sola cuando el insert no las manda. */
 const DEFAULTS: Record<string, Row> = {
   notes: { title: null, items: null, goal_id: null, area: null, pinned: false, archived_at: null },
@@ -24,6 +27,8 @@ export function createFakeDb() {
   let nextId = 0
   let clock = 0
   let beforeUpdate: (() => void) | null = null
+  let beforeMatching: { when: (patch: Row) => boolean; change: () => void } | null = null
+  const uniques = new Map<string, (rows: Row[]) => boolean>()
 
   const rows = (table: string): Row[] => {
     if (!tables.has(table)) tables.set(table, [])
@@ -37,6 +42,7 @@ export function createFakeDb() {
     let payload: Row = {}
     let conflict = 'id'
     let one: 'single' | 'maybe' | null = null
+    let span: [number, number] | null = null
     const filters: ((row: Row) => boolean)[] = []
 
     function apply(): Result {
@@ -44,6 +50,7 @@ export function createFakeDb() {
       if (op === 'update') {
         beforeUpdate?.()
         beforeUpdate = null
+        if (beforeMatching?.when(payload)) beforeMatching.change()
       }
       let hit = rows(table).filter((row) => visible(row) && filters.every((f) => f(row)))
       if (op === 'insert') {
@@ -53,6 +60,12 @@ export function createFakeDb() {
         const row = { id: `${table}-${++nextId}`, created_at: at, updated_at: at, ...DEFAULTS[table], ...payload }
         rows(table).push(row)
         hit = [row]
+      } else if (op === 'upsert' && Array.isArray(payload)) {
+        const key = (row: Row) => conflict.split(',').map((c) => row[c]).join()
+        for (const row of payload as Row[]) {
+          if (!rows(table).some((r) => key(r) === key(row))) rows(table).push({ id: `${table}-${++nextId}`, ...DEFAULTS[table], ...row })
+        }
+        hit = []
       } else if (op === 'upsert') {
         const found = rows(table).find((row) => row[conflict] === payload[conflict])
         if (found && !visible(found)) return { data: null, error: { code: '42501', message: 'row-level security' } }
@@ -60,11 +73,17 @@ export function createFakeDb() {
         else rows(table).push({ id: `${table}-${++nextId}`, ...payload })
         hit = []
       } else if (op === 'update') {
+        const before = hit.map((row) => ({ ...row }))
         hit.forEach((row) => Object.assign(row, payload))
+        if (uniques.get(table)?.(rows(table)) === false) {
+          hit.forEach((row, i) => Object.assign(row, before[i]))
+          return { data: null, error: { code: '23505', message: 'duplicate key' } }
+        }
       } else if (op === 'delete') {
         tables.set(table, rows(table).filter((row) => !hit.includes(row)))
       }
-      const copy = hit.map((row) => ({ ...row }))
+      const [from, to] = span ?? [0, Infinity]
+      const copy = hit.slice(from, Math.min(to + 1, from + MAX_ROWS)).map((row) => ({ ...row }))
       if (one === null) return { data: copy, error: null }
       if (one === 'single' && copy.length !== 1) return { data: null, error: { code: 'PGRST116', message: 'no rows' } }
       return { data: copy[0] ?? null, error: null }
@@ -73,6 +92,7 @@ export function createFakeDb() {
     const chain = {
       select: () => chain,
       order: () => chain,
+      range: (from: number, to: number) => ((span = [from, to]), chain),
       insert: (value: Row) => ((op = 'insert'), (payload = value), chain),
       update: (value: Row) => ((op = 'update'), (payload = value), chain),
       delete: () => ((op = 'delete'), chain),
@@ -80,6 +100,22 @@ export function createFakeDb() {
         (op = 'upsert'), (payload = value), (conflict = options?.onConflict ?? 'id'), chain
       ),
       eq: (column: string, value: unknown) => (filters.push((r) => r[column] === value), chain),
+      // Como en SQL: `null <> x` no es verdadero.
+      neq: (column: string, value: unknown) => (filters.push((r) => (r[column] ?? null) !== null && r[column] !== value), chain),
+      /** Solo `columna.is.null` y `columna.neq.valor`, que es lo que usa la app. */
+      or: (expression: string) => {
+        const tests = expression.split(',').map((part) => {
+          const [column, op, ...value] = part.split('.')
+          return (r: Row) => (op === 'is' ? (r[column] ?? null) === null : (r[column] ?? null) !== null && r[column] !== value.join('.'))
+        })
+        return filters.push((r) => tests.some((t) => t(r))), chain
+      },
+      is: (column: string, value: null) => (filters.push((r) => (r[column] ?? null) === value), chain),
+      not: (column: string, _is: 'is', value: null) => (filters.push((r) => (r[column] ?? null) !== value), chain),
+      in: (column: string, values: unknown[]) => (filters.push((r) => values.includes(r[column])), chain),
+      lt: (column: string, value: string) => (filters.push((r) => String(r[column]) < value), chain),
+      gte: (column: string, value: string) => (filters.push((r) => String(r[column]) >= value), chain),
+      lte: (column: string, value: string) => (filters.push((r) => String(r[column]) <= value), chain),
       single: () => ((one = 'single'), gate.then(apply)),
       maybeSingle: () => ((one = 'maybe'), gate.then(apply)),
       then: <T>(resolve: (result: Result) => T, reject?: (reason: unknown) => T) => gate.then(apply).then(resolve, reject),
@@ -114,6 +150,14 @@ export function createFakeDb() {
     beforeNextUpdate(change: () => void) {
       beforeUpdate = change
     },
+    /** Lo mismo, pero antes de cada update que cumpla `when`. */
+    beforeUpdateWhere(when: (patch: Row) => boolean, change: () => void) {
+      beforeMatching = { when, change }
+    },
+    /** Índice único parcial: un update que deje la tabla sin cumplir `holds` se rechaza con 23505. */
+    unique(table: string, holds: (rows: Row[]) => boolean) {
+      uniques.set(table, holds)
+    },
     /** Retiene las respuestas hasta llamar a la función devuelta. */
     hold(): () => void {
       let release = () => {}
@@ -124,6 +168,8 @@ export function createFakeDb() {
       tables.clear()
       failure = null
       beforeUpdate = null
+      beforeMatching = null
+      uniques.clear()
       viewer = null
       sessionUser = 'user-a'
       gate = Promise.resolve()

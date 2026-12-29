@@ -11,6 +11,7 @@ import {
   pauseSession,
   resumeSession,
   saveSessionCount,
+  SessionChangedError,
   setSessionAccomplishment,
   startSession,
 } from '@/services/sessions'
@@ -684,15 +685,27 @@ export function SessionRun() {
   // Saltada cuenta como cerrada: no se puede empezar (el salto se deshace desde la Agenda).
   const closed = ['done', 'partial', 'missed', 'skipped'].includes(session.status)
 
+  /** La sesión cambió en otra pantalla: se muestra como quedó en vez de pisarla. */
+  function showChanged(err: unknown): boolean {
+    if (!(err instanceof SessionChangedError)) return false
+    setSession(err.current)
+    setCount(err.current?.actualValue ?? 0)
+    setPartialValue(null)
+    setEarlyFinish(false)
+    setNow(new Date())
+    setSyncNotice(err.message)
+    return true
+  }
+
   async function doStart() {
     setSaving(true)
     setSyncNotice(null)
     try {
-      const updated = await startSession(session!.userId, session!.id)
+      const updated = await startSession(session!)
       setSession(updated)
       setNow(new Date())
-    } catch {
-      setSyncNotice('No se pudo comenzar la sesión. Inténtalo de nuevo.')
+    } catch (err) {
+      if (!showChanged(err)) setSyncNotice('No se pudo comenzar la sesión. Inténtalo de nuevo.')
     } finally {
       setSaving(false)
     }
@@ -704,10 +717,10 @@ export function SessionRun() {
     setSyncNotice(null)
     setAwayNotice(null)
     try {
-      setSession(await pauseSession(session.id, new Date().toISOString()))
-    } catch {
+      setSession(await pauseSession(session))
+    } catch (err) {
       // El reloj sigue corriendo (la pausa no llegó al servidor): que se sepa.
-      setSyncNotice('No se pudo pausar (¿sin conexión?). Inténtalo de nuevo.')
+      if (!showChanged(err)) setSyncNotice('No se pudo pausar (¿sin conexión?). Inténtalo de nuevo.')
     } finally {
       setSaving(false)
     }
@@ -718,14 +731,11 @@ export function SessionRun() {
     setSaving(true)
     setSyncNotice(null)
     setAwayNotice(null)
-    const accumulated =
-      session.pausedTotalSeconds +
-      Math.max(0, Math.floor((Date.now() - new Date(session.pausedAt).getTime()) / 1000))
     try {
-      setSession(await resumeSession(session.userId, session.id, accumulated))
+      setSession(await resumeSession(session))
       setNow(new Date())
-    } catch {
-      setSyncNotice('No se pudo reanudar (¿sin conexión?). Inténtalo de nuevo.')
+    } catch (err) {
+      if (!showChanged(err)) setSyncNotice('No se pudo reanudar (¿sin conexión?). Inténtalo de nuevo.')
     } finally {
       setSaving(false)
     }
@@ -737,7 +747,7 @@ export function SessionRun() {
     setSyncNotice(null)
     cancelCountSave()
     try {
-      await finishSession(session.id, { status, actualValue })
+      await finishSession(session, { status, actualValue })
       // Hubo trabajo real: pantalla de cierre para registrar el avance (y la
       // etapa, si hay una en curso). "No pude" vuelve directo, sin fricción.
       if (status !== 'missed') {
@@ -746,8 +756,8 @@ export function SessionRun() {
       } else {
         navigate('/', { replace: true })
       }
-    } catch {
-      setSyncNotice('No se pudo guardar el cierre. Inténtalo de nuevo.')
+    } catch (err) {
+      if (!showChanged(err)) setSyncNotice('No se pudo guardar el cierre. Inténtalo de nuevo.')
       setSaving(false)
     }
   }
