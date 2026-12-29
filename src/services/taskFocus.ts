@@ -1,7 +1,7 @@
-import type { Task } from '@/lib/types'
+import type { Task, TaskStatus } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { startOfWeek, todayISO } from '@/lib/date'
-import { closedSpent } from '@/domain/taskFocus'
+import { closedSpent, DEFAULT_FOCUS_MIN } from '@/domain/taskFocus'
 import { UserMessageError } from '@/lib/errors'
 import { isMissingColumn } from '@/services/postgrestErrors'
 import { listTasksForWeek, mapTask, type TaskRow } from '@/services/tasks'
@@ -126,6 +126,20 @@ export function finishWithFocus(task: Task, now: Date, focusMinutes: number): Pr
           done_at: now.toISOString(),
         },
   )
+}
+
+/** Tachar, destachar o posponer. Lo que deja de estar pendiente no sigue contando tiempo. */
+export async function setTaskStatus(taskId: string, status: TaskStatus): Promise<Task> {
+  const now = new Date()
+  const { data, error } = await supabase
+    .from('tasks')
+    .update({ status, done_at: status === 'done' ? now.toISOString() : null })
+    .eq('id', taskId)
+    .select('*')
+    .single()
+  if (error) throw new Error(error.message)
+  const task = toTask(data as Row)
+  return status === 'pending' ? task : stopFocus(task, now, DEFAULT_FOCUS_MIN)
 }
 
 /** Para "Tiempo en tareas": lo hecho desde `sinceISO` y todo lo de la semana en curso. */

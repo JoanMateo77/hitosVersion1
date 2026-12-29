@@ -2,6 +2,7 @@ import type { Milestone } from '@/lib/types'
 import type { MilestoneDraft } from '@/domain/commitment'
 import { nextMilestoneTitle } from '@/domain/sessions'
 import { supabase } from '@/lib/supabase'
+import { restoreRow } from '@/services/restoreRow'
 
 interface MilestoneRow {
   id: string
@@ -110,22 +111,17 @@ export async function deleteMilestone(id: string): Promise<void> {
 
 /** Deshacer "Quitar": vuelve a insertar la misma etapa (mismo id, posición y fechas). */
 export async function restoreMilestone(m: Milestone): Promise<Milestone> {
-  const { data, error } = await supabase
-    .from('milestones')
-    .insert({
-      id: m.id,
-      goal_id: m.goalId,
-      user_id: m.userId,
-      title: m.title,
-      position: m.position,
-      target_date: m.targetDate,
-      done_at: m.doneAt,
-      created_at: m.createdAt,
-    })
-    .select('*')
-    .single()
-  if (error) throw new Error(error.message)
-  return mapMilestone(data as MilestoneRow)
+  const row = {
+    id: m.id,
+    goal_id: m.goalId,
+    user_id: m.userId,
+    title: m.title,
+    position: m.position,
+    target_date: m.targetDate,
+    done_at: m.doneAt,
+    created_at: m.createdAt,
+  }
+  return mapMilestone(await restoreRow<MilestoneRow>('milestones', row))
 }
 
 /** Persiste un reorden (updates secuenciales: pocas filas, sin RPC). */

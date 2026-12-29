@@ -57,10 +57,10 @@ import {
   deleteTask,
   restoreTask,
   listTasksForAgenda,
-  setTaskStatus,
   updateTask,
   type TaskPatch,
 } from '@/services/tasks'
+import { setTaskStatus } from '@/services/taskFocus'
 import { gapSuggestions, sortForWeek, unscheduled, weekLoad } from '@/domain/weekTasks'
 import { dropPatch, undoPatch } from '@/domain/taskDrop'
 import { useTaskDrag } from '@/screens/tasks/useTaskDrag'

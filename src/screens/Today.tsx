@@ -12,10 +12,10 @@ import {
   moveTaskToDate,
   restoreTask,
   moveTasksToWeek,
-  setTaskStatus,
   updateTask,
   type TaskPatch,
 } from '@/services/tasks'
+import { setTaskStatus } from '@/services/taskFocus'
 import {
   capacityLabel,
   dayLoad,

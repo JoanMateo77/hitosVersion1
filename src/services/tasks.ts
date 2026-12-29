@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { addDays, startOfWeek } from '@/lib/date'
 import { readArea, withoutArea } from '@/services/areaColumn'
 import { isMissingColumn } from '@/services/postgrestErrors'
+import { restoreRow } from '@/services/restoreRow'
 import { shortTime } from '@/domain/timeFormat'
 
 export interface TaskRow {
@@ -162,20 +163,6 @@ export function createUserTask(
   return createTask(userId, { title, planDate, area })
 }
 
-export async function setTaskStatus(taskId: string, status: TaskStatus): Promise<Task> {
-  const { data, error } = await supabase
-    .from('tasks')
-    .update({
-      status,
-      done_at: status === 'done' ? new Date().toISOString() : null,
-    })
-    .eq('id', taskId)
-    .select('*')
-    .single()
-  if (error) throw new Error(error.message)
-  return mapTask(data as TaskRow)
-}
-
 async function updateRow(taskId: string, patch: Record<string, unknown>): Promise<Task> {
   const { data, error } = await supabase.from('tasks').update(patch).eq('id', taskId).select('*').single()
   if (error) throw new Error(error.message)
@@ -236,7 +223,7 @@ export async function deleteTask(taskId: string): Promise<void> {
 
 /** Deshacer un borrado: vuelve a insertar la misma tarea (mismo id y fechas). */
 export async function restoreTask(task: Task): Promise<Task> {
-  const row: Record<string, unknown> = {
+  const row: Record<string, unknown> & { id: string } = {
     id: task.id,
     user_id: task.userId,
     goal_id: task.goalId,
@@ -254,9 +241,7 @@ export async function restoreTask(task: Task): Promise<Task> {
   if (task.durationMin) row.duration_min = task.durationMin
   if (task.dueDate) row.due_date = task.dueDate
   if (task.spentSeconds) row.spent_seconds = task.spentSeconds
-  const { data, error } = await supabase.from('tasks').insert(row).select('*').single()
-  if (error) throw new Error(error.message)
-  return mapTask(data as TaskRow)
+  return mapTask(await restoreRow<TaskRow>('tasks', row))
 }
 
 /** Fecha (ISO) de la última acción completada por meta. Para alertas de olvido. */
@@ -268,6 +253,8 @@ export async function lastDoneByGoal(userId: string): Promise<Map<string, string
     .eq('status', 'done')
     .not('goal_id', 'is', null)
     .not('done_at', 'is', null)
+    // La API corta en 1000 filas: que las que falten sean las más antiguas.
+    .order('done_at', { ascending: false })
   if (error) throw new Error(error.message)
   const last = new Map<string, string>()
   for (const row of data as { goal_id: string; done_at: string }[]) {
@@ -319,6 +306,7 @@ export async function listActiveDates(userId: string, sinceISO: string): Promise
     .eq('user_id', userId)
     .eq('status', 'done')
     .gte('plan_date', sinceISO)
+    .order('plan_date', { ascending: false })
   if (error) throw new Error(error.message)
   const seen = new Set<string>()
   for (const row of data as { plan_date: string }[]) seen.add(row.plan_date)

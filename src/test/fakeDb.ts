@@ -45,6 +45,17 @@ export function createFakeDb() {
     let one: 'single' | 'maybe' | null = null
     let span: [number, number] | null = null
     const filters: ((row: Row) => boolean)[] = []
+    const orders: { column: string; dir: 1 | -1; nullsFirst: boolean }[] = []
+
+    function byOrders(a: Row, b: Row): number {
+      for (const { column, dir, nullsFirst } of orders) {
+        const [x, y] = [a[column] ?? null, b[column] ?? null]
+        if (x === y) continue
+        if (x === null || y === null) return (x === null) === nullsFirst ? -1 : 1
+        return (x < y ? -1 : 1) * dir
+      }
+      return 0
+    }
 
     function apply(): Result {
       if (failure) return { data: null, error: failure }
@@ -87,6 +98,7 @@ export function createFakeDb() {
       } else if (op === 'delete') {
         tables.set(table, rows(table).filter((row) => !hit.includes(row)))
       }
+      if (op === 'select' && orders.length > 0) hit.sort(byOrders)
       const [from, to] = span ?? [0, Infinity]
       const copy = hit.slice(from, Math.min(to + 1, from + MAX_ROWS)).map((row) => ({ ...row }))
       if (one === null) return { data: copy, error: null }
@@ -96,7 +108,10 @@ export function createFakeDb() {
 
     const chain = {
       select: () => chain,
-      order: () => chain,
+      // Como en PostgREST: sin `nullsFirst`, los nulos van al final en ascendente y al principio en descendente.
+      order: (column: string, { ascending = true, nullsFirst = !ascending }: { ascending?: boolean; nullsFirst?: boolean } = {}) => (
+        orders.push({ column, dir: ascending ? 1 : -1, nullsFirst }), chain
+      ),
       range: (from: number, to: number) => ((span = [from, to]), chain),
       insert: (value: Row) => ((op = 'insert'), (payload = value), chain),
       update: (value: Row) => ((op = 'update'), (payload = value), chain),

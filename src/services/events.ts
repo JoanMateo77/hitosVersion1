@@ -1,6 +1,7 @@
 import type { CalendarEvent, NicheId } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
 import { readArea, withoutArea } from '@/services/areaColumn'
+import { restoreRow } from '@/services/restoreRow'
 import { isMissingColumn } from '@/services/postgrestErrors'
 import { timeToMinutes } from '@/domain/clock'
 import { shortTime } from '@/domain/timeFormat'
@@ -130,21 +131,16 @@ export async function deleteEvent(id: string): Promise<void> {
 
 /** Deshacer un borrado: vuelve a insertar el mismo evento (mismo id y fechas). */
 export async function restoreEvent(e: CalendarEvent): Promise<CalendarEvent> {
-  const { data, error } = await supabase
-    .from('events')
-    .insert({
-      id: e.id,
-      user_id: e.userId,
-      ...toRow({ ...e, area: undefined }),
-      created_at: e.createdAt,
-      // Solo con valor: sin las migraciones 0014 y 0022 estas columnas no existen.
-      ...(e.doneAt ? { done_at: e.doneAt } : {}),
-      ...(e.area ? { area: e.area } : {}),
-    })
-    .select('*')
-    .single()
-  if (error) throw new Error(error.message)
-  return mapEvent(data as EventRow)
+  const row = {
+    id: e.id,
+    user_id: e.userId,
+    ...toRow({ ...e, area: undefined }),
+    created_at: e.createdAt,
+    // Solo con valor: sin las migraciones 0014 y 0022 estas columnas no existen.
+    ...(e.doneAt ? { done_at: e.doneAt } : {}),
+    ...(e.area ? { area: e.area } : {}),
+  }
+  return mapEvent(await restoreRow<EventRow>('events', row))
 }
 
 /**
