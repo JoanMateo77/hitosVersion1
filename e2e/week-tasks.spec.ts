@@ -23,7 +23,6 @@ async function open(page: Page, theme: 'claro' | 'oscuro' = 'claro'): Promise<Pa
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('hito-theme', theme)
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession(), theme },
   )
@@ -127,7 +126,6 @@ test('the week view tray gives a task a day and the agenda shows it', async ({ b
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )
@@ -191,7 +189,6 @@ test('the agenda + offers this week tasks before the empty form', async ({ brows
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )
@@ -217,7 +214,6 @@ test('in the week view a tray task is dragged onto today', async ({ browser }) =
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )
@@ -239,7 +235,6 @@ async function openAgenda(page: Page, tables = buildFixtures({ onboarded: true }
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )

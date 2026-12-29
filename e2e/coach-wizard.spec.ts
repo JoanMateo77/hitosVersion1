@@ -57,7 +57,6 @@ async function openPathStep(browser: Browser, viewport: { width: number; height:
   await page.addInitScript(
     ({ key, session, draft }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
       if (!sessionStorage.getItem('logralo.wizard-draft-v2')) {
         sessionStorage.setItem('logralo.wizard-draft-v2', JSON.stringify(draft))
       }

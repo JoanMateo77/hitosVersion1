@@ -13,7 +13,6 @@ test('signing out from the profile warns about unsaved text', async ({ page }) =
   await page.addInitScript(
     ({ key, session, userId }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
       const draft = { userId, noteId: null, goalId: null, title: '', body: 'sin guardar', items: null }
       sessionStorage.setItem('logralo.note-draft-v1', JSON.stringify([draft]))
     },

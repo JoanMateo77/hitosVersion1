@@ -15,7 +15,6 @@ async function open(page: Page, path = '/notas') {
   await page.addInitScript(
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )
@@ -251,7 +250,6 @@ test('Notas says so when the notes table is missing', async ({ browser }) => {
   await page.addInitScript(
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )

@@ -1,11 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import { registerSW } from 'virtual:pwa-register'
 import App from '@/App'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ThemeProvider } from '@/app/ThemeProvider'
 import { ToastProvider } from '@/app/toast'
+import { watchAppUpdates } from '@/lib/appUpdate'
 import { reloadOnceForStaleChunk } from '@/lib/staleChunk'
 
 import '@/styles/tokens.css'
@@ -19,10 +19,11 @@ import '@/styles/screens/asistente.css'
 import '@/styles/screens/agenda-progreso.css'
 import '@/styles/screens/cuenta.css'
 
-// Actualización automática de la PWA: cuando hay versión nueva, el service
-// worker la activa y ESTA pestaña se recarga sola — sin esto, una pestaña
-// abierta seguía mostrando el bundle viejo indefinidamente.
-registerSW({ immediate: true })
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void watchAppUpdates(navigator.serviceWorker).catch(() => {
+    /* sin service worker la app funciona igual, solo que con conexión */
+  })
+}
 
 // Vite avisa cuando no puede precargar un módulo o su CSS (hash de un deploy
 // anterior): recargamos antes de que la pantalla llegue a fallar. Si no

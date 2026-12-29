@@ -97,7 +97,9 @@ export default defineConfig({
     vercelHeaders(),
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // La versión nueva espera a que src/lib/appUpdate.ts la active en un momento seguro.
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
@@ -164,6 +166,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Desde la primera visita queda disponible sin conexión, sin tener que recargar.
+        clientsClaim: true,
         // La API de Supabase nunca se cachea; el shell de la app sí.
         // /e/ son páginas sueltas (encuestas) fuera de la app: ni fallback ni precache.
         navigateFallbackDenylist: [/^\/api/, /^\/e\//],

@@ -19,7 +19,6 @@ async function open(browser: Browser, path: string, edit?: (t: Tables) => void) 
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )
@@ -287,7 +286,6 @@ test('what is past its time sits apart from what is left for today', async ({ br
   await page.addInitScript(
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )

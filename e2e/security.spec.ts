@@ -3,9 +3,12 @@
  * intenta algo que la política bloquea, y lo que no es de la app no se ejecuta.
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { buildFixtures } from './fixtures/data'
 import { mockSession, SESSION_STORAGE_KEY } from './fixtures/session'
 import { installMocks, newLog } from './mock'
+import { ROOT } from './paths'
 import { ROUTES } from './routes'
 
 const SURVEY = '/e/18b0g9ptq3'
@@ -121,4 +124,66 @@ test('the service worker installs and can still fetch the fonts', async ({ conte
   )
   expect(fontsCss).toContain('Archivo')
   await expect.poll(() => page.evaluate(() => caches.has('fonts-css'))).toBe(true)
+})
+
+test('a new version waits for unfinished text and applies once the app is left', async ({ playwright, baseURL }) => {
+  // Sin internet por resolución de nombres: interceptar peticiones deja al service worker sin ceder el turno.
+  const browser = await playwright.chromium.launch({
+    args: ['--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND'],
+  })
+  const page = await browser.newPage({ baseURL })
+  // Cortadas y no simuladas: una respuesta interceptada deja ocupado al service worker y no cede el turno.
+  await page.addInitScript(() => {
+    let state = 'visible'
+    Object.defineProperty(document, 'visibilityState', { get: () => state })
+    Object.assign(window, {
+      __leave: () => ((state = 'hidden'), document.dispatchEvent(new Event('visibilitychange'))),
+    })
+  })
+  await page.goto('/')
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await page.reload()
+  const loadedAt = () => page.evaluate(() => performance.timeOrigin)
+  const leave = () => page.evaluate(() => (window as unknown as { __leave: () => void }).__leave())
+  const before = await loadedAt()
+
+  await page.getByLabel('Email').fill('a medias')
+  appendFileSync(join(ROOT, 'test-results/security-dist/sw.js'), '\n// nueva versión')
+  await page.evaluate(async () => {
+    const registration = (await navigator.serviceWorker.getRegistration())!
+    await registration.update()
+  })
+  const waiting = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state)
+  await expect.poll(waiting).toBe('installed')
+  await leave()
+  await page.waitForTimeout(500)
+  expect(await loadedAt()).toBe(before)
+
+  await page.getByLabel('Email').fill('')
+  await leave()
+  await expect.poll(() => loadedAt().catch(() => before), { timeout: 8_000 }).not.toBe(before)
+  await browser.close()
+})
+
+test('a session that arrives in a link is shown only after confirming the account', async ({ page }) => {
+  await installMocks(page, buildFixtures({ onboarded: true }), newLog())
+  await fakeFonts(page)
+  const session = mockSession()
+  const hash = new URLSearchParams({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_in: '3600',
+    token_type: 'bearer',
+    type: 'signup',
+  })
+  await page.goto(`/#${hash}`)
+  const question = page.getByRole('heading', { name: '¿Es tu cuenta?' })
+  await expect(question).toBeVisible()
+  await page.reload()
+  await expect(question).toBeVisible()
+  await page.getByRole('button', { name: 'Sí, es mía' }).click()
+  await expect(question).toBeHidden()
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  await expect(question).toBeHidden()
 })
