@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createPlanMetaHandler } from './planMetaApp'
+import { FALLBACK_LIMIT, createPlanMetaHandler } from './planMetaApp'
 
 const env = { VITE_SUPABASE_URL: 'https://db.example', VITE_SUPABASE_ANON_KEY: 'anon', GEMINI_API_KEY: 'k' }
 const CHARGE = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b'
@@ -50,5 +50,18 @@ describe('cuota de IA con las dependencias reales', () => {
       { name: 'ai_quota_take', body: { p_limit: limit } },
       { name: 'ai_quota_refund', body: { p_charge: CHARGE } },
     ])
+  })
+
+  it('con la base caída el respaldo por instancia es mucho más corto que el límite diario', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', async (input: string) => {
+      if (input.endsWith('/auth/v1/user')) return Response.json({ id: 'user-a' })
+      if (input.includes('/rpc/')) return new Response('down', { status: 500 })
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"questions":[]}' }] } }] })
+    })
+    const handler = createPlanMetaHandler(env)
+    const statuses: number[] = []
+    for (let i = 0; i < FALLBACK_LIMIT + 1; i++) statuses.push((await ask(handler)).status)
+    expect(statuses.filter((s) => s === 429)).toHaveLength(1)
   })
 })

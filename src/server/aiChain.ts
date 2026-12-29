@@ -108,7 +108,8 @@ export function toJsonSchema(schema: unknown): unknown {
   )
 }
 
-type Failure = 'transient' | 'invalid' | 'config'
+/** unusable: el modelo respondió, pero la respuesta no sirve · rejected: rechazó el pedido sin responder. */
+type Failure = 'transient' | 'unusable' | 'rejected' | 'config'
 type Attempt<T> = { ok: true; value: T } | { ok: false; kind: Failure; reason: string }
 
 interface HttpCall {
@@ -118,6 +119,9 @@ interface HttpCall {
   /** Texto de la respuesta si terminó normalmente; null si vino cortada o vacía. */
   read(data: unknown): string | null
 }
+
+/** Si dos modelos distintos responden algo inservible, el problema es el pedido: seguir solo gasta. */
+const MAX_UNUSABLE = 2
 
 const REASONING_HEADROOM = 1024
 
@@ -195,7 +199,7 @@ function buildCall(link: ChainLink, req: ModelRequest): HttpCall {
 function classifyStatus(status: number): Failure {
   if (status === 408 || status === 429 || status >= 500) return 'transient'
   if (status === 401 || status === 403 || status === 404) return 'config'
-  return 'invalid'
+  return 'rejected'
 }
 
 const isTimeout = (err: unknown) =>
@@ -229,13 +233,13 @@ export function createModelChain(links: ChainLink[], opts: ChainOptions): ModelC
     if (!res.ok) return { ok: false, kind: classifyStatus(res.status), reason: `http_${res.status}` }
     try {
       const text = call.read(await res.json())
-      if (text === null) return { ok: false, kind: 'invalid', reason: 'truncated' }
+      if (text === null) return { ok: false, kind: 'unusable', reason: 'truncated' }
       const value = parse(JSON.parse(text))
-      return value === null ? { ok: false, kind: 'invalid', reason: 'off_schema' } : { ok: true, value }
+      return value === null ? { ok: false, kind: 'unusable', reason: 'off_schema' } : { ok: true, value }
     } catch (err) {
       // El timeout también puede saltar mientras llega el cuerpo de la respuesta.
       if (isTimeout(err)) return { ok: false, kind: 'transient', reason: 'timeout' }
-      return { ok: false, kind: 'invalid', reason: 'bad_json' }
+      return { ok: false, kind: 'unusable', reason: 'bad_json' }
     }
   }
 
@@ -250,6 +254,7 @@ export function createModelChain(links: ChainLink[], opts: ChainOptions): ModelC
       const cooled = links.filter((l) => until(l) > opts.now()).sort((a, b) => until(a) - until(b))
       const order = [...fresh, ...cooled]
       const failed = new Map<ChainLink, Failure>()
+      let unusable = 0
 
       const tryLink = async (link: ChainLink) => {
         const t0 = opts.now()
@@ -259,6 +264,7 @@ export function createModelChain(links: ChainLink[], opts: ChainOptions): ModelC
           return result
         }
         failed.set(link, result.kind)
+        if (result.kind === 'unusable') unusable++
         if (result.kind === 'transient') coolUntil.set(link.label, opts.now() + cooldownMs)
         if (result.kind === 'config') coolUntil.set(link.label, opts.now() + configCooldownMs)
         const tag = result.kind === 'config' ? ' (config)' : ''
@@ -267,7 +273,7 @@ export function createModelChain(links: ChainLink[], opts: ChainOptions): ModelC
       }
 
       for (const link of order) {
-        if (remaining() <= 0) break
+        if (remaining() <= 0 || unusable >= MAX_UNUSABLE) break
         const result = await tryLink(link)
         if (result.ok) return result.value
       }
@@ -275,7 +281,7 @@ export function createModelChain(links: ChainLink[], opts: ChainOptions): ModelC
       // configuración (ese fallaría igual), tras una espera corta con jitter (lo
       // que recomienda Google ante 503/429).
       const retry = order.find((l) => failed.has(l) && failed.get(l) !== 'config')
-      if (retry) {
+      if (retry && unusable < MAX_UNUSABLE) {
         const wait = Math.round(1000 * (0.75 + opts.random() * 0.5))
         if (remaining() > wait) {
           await opts.sleep(wait)
@@ -283,7 +289,8 @@ export function createModelChain(links: ChainLink[], opts: ChainOptions): ModelC
           if (result.ok) return result.value
         }
       }
-      throw new PlannerError(order.length === 0 ? 'No hay modelos configurados' : 'Ningún modelo respondió')
+      const reason = order.length === 0 ? 'No hay modelos configurados' : 'Ningún modelo respondió'
+      throw new PlannerError(reason, unusable > 0)
     },
   }
 }

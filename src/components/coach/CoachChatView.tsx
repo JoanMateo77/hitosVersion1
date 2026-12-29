@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { StageChange, StoredProposal } from '@/domain/coachChat'
 import type { CoachChat } from '@/hooks/useCoachChat'
+import { AiNotice } from '@/components/AiNotice'
 import { IconArrowUp, IconSparkle } from '@/components/icons'
 
 /** Avatar del coach: el mismo círculo en todas partes; respira mientras piensa. */
@@ -64,32 +65,35 @@ export function CoachComposer({
     autoCapitalize: 'sentences',
   }
   return (
-    <form
-      className={`coach-composer${multiline ? ' coach-composer--multiline' : ''}`}
-      onSubmit={(e) => {
-        e.preventDefault()
-        submit()
-      }}
-    >
-      {multiline ? (
-        <textarea
-          {...common}
-          rows={3}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              submit()
-            }
-          }}
-        />
-      ) : (
-        <input {...common} onChange={(e) => setText(e.target.value)} />
-      )}
-      <button type="submit" aria-label="Enviar" disabled={disabled || !text.trim()}>
-        <IconArrowUp size={16} />
-      </button>
-    </form>
+    <>
+      <AiNotice />
+      <form
+        className={`coach-composer${multiline ? ' coach-composer--multiline' : ''}`}
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        {multiline ? (
+          <textarea
+            {...common}
+            rows={3}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                submit()
+              }
+            }}
+          />
+        ) : (
+          <input {...common} onChange={(e) => setText(e.target.value)} />
+        )}
+        <button type="submit" aria-label="Enviar" disabled={disabled || !text.trim()}>
+          <IconArrowUp size={16} />
+        </button>
+      </form>
+    </>
   )
 }
 
