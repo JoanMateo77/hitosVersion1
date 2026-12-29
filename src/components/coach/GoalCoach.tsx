@@ -6,12 +6,13 @@ import { addCoachMessages, listCoachMessages, setProposalStatus, type CoachMessa
 import { Sheet } from '@/components/Sheet'
 import { CoachButton, CoachComposer, CoachOrb, CoachThread } from './CoachChatView'
 import { todayISO } from '@/lib/date'
+import { COACH_NUDGE_PREFIX } from '@/lib/sessionLeftovers'
 
 const NUDGE_CHIPS = ['Tuve un imprevisto', 'Me cuesta acordarme', 'El plan era muy exigente']
 const OPEN_CHIPS = ['¿Qué hago hoy?', 'Ya terminé algo', 'Voy atrasado']
 
 function nudgeSeenKey(goalId: string) {
-  return `logralo.coach-nudge.${goalId}.${todayISO()}`
+  return `${COACH_NUDGE_PREFIX}${goalId}.${todayISO()}`
 }
 function nudgeSeen(goalId: string): boolean {
   try {

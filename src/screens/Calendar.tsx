@@ -86,6 +86,7 @@ import { nicheAccent } from '@/lib/nicheAccent'
 import { goalAccent } from '@/lib/goalAccent'
 import { friendlyError } from '@/lib/errors'
 import { clearFormDraft, loadFormDraft, saveFormDraft } from '@/lib/formDraft'
+import { EVENT_EDIT_DRAFT_PREFIX } from '@/lib/sessionLeftovers'
 import {
   addDays,
   addMonths,
@@ -2077,7 +2078,7 @@ function EventEditor({
 }>) {
   // Borrador a prueba de la recarga automática de la PWA: lo que escribiste
   // vuelve al reabrir el editor. Guardar, borrar o cerrar a propósito lo limpia.
-  const draftKey = `logralo.event-edit.${initial?.id ?? 'new-' + date}`
+  const draftKey = `${EVENT_EDIT_DRAFT_PREFIX}${initial?.id ?? 'new-' + date}`
   const [draft] = useState(() =>
     loadFormDraft<{
       title: string
@@ -2129,7 +2130,8 @@ function EventEditor({
     initial?.notes ?? '',
     DAY_AREAS.includes(initial?.area as DayArea) ? initial?.area : null,
   ]
-  const { guard, prompt } = useDiscardGuard(!saving && current.some((value, i) => value !== original[i]))
+  const dirty = current.some((value, i) => value !== original[i])
+  const { guard, prompt } = useDiscardGuard(!saving && dirty)
   // Cerrar a propósito (✕, fondo, Escape, arrastre) tira el borrador: lo corre
   // la hoja cuando termina su animación de salida.
   function discardDraft() {
@@ -2137,8 +2139,10 @@ function EventEditor({
     onClose()
   }
 
+  // Sin cambios no hay borrador: abrir el editor no es escribir.
   useEffect(() => {
-    saveFormDraft(draftKey, { title, eventDate, allDay, startTime, endTime, goalId, notes, area })
+    if (dirty) saveFormDraft(draftKey, { title, eventDate, allDay, startTime, endTime, goalId, notes, area })
+    else clearFormDraft(draftKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, eventDate, allDay, startTime, endTime, goalId, notes, area])
 

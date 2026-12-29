@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
 import { useScrollToTop } from '@/hooks/useScrollToTop'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import { friendlyError } from '@/lib/errors'
 import { useAuth } from '@/app/useAuth'
-import { SessionProvider } from '@/app/session'
+import { SessionProvider, SignedInContext } from '@/app/session'
 import { wantsWizardAfterOnboarding } from '@/app/onboardingIntent'
 import { ensureProfile } from '@/services/profile'
 import { displayNameFrom } from '@/domain/today'
@@ -14,6 +14,8 @@ import { AppShell } from '@/components/AppShell'
 import { ConfigNeeded } from '@/screens/ConfigNeeded'
 import { Auth } from '@/screens/Auth'
 import { UpdatePassword } from '@/screens/UpdatePassword'
+import { PRIVACY, TERMS } from '@/content/legal'
+import { LEGAL_READY } from '@/content/legalOwner'
 
 // Pantallas cargadas bajo demanda (code-splitting por ruta): bajan el bundle
 // inicial y aceleran el primer render. <Suspense> muestra el loader mientras carga.
@@ -38,15 +40,28 @@ const HabitDetail = lazy(() =>
 )
 const Learn = lazy(() => import('@/screens/Learn').then((m) => ({ default: m.Learn })))
 const Notes = lazy(() => import('@/screens/Notes').then((m) => ({ default: m.Notes })))
+const Legal = lazy(() => import('@/screens/Legal').then((m) => ({ default: m.Legal })))
 
 /**
  * Punto de entrada de la app. Resuelve las capas en orden:
+ *   0) ¿Es privacidad o términos? -> se muestran sin sesión ni configuración.
  *   1) ¿Hay claves de Supabase?  -> si no, pantalla de configuración.
  *   2) ¿Hay sesión?              -> si no, pantalla de login.
  *   3) ¿Hay perfil cargado?      -> lo asegura y lo provee por contexto.
  *   4) ¿Completó el onboarding?  -> si no, lo manda a /onboarding.
  */
 export default function App() {
+  const privacy = useMatch(PRIVACY.path)
+  const terms = useMatch(TERMS.path)
+  if (LEGAL_READY && (privacy || terms)) {
+    return (
+      <div className="app">
+        <Suspense fallback={<LoadingScreen />}>
+          <Legal doc={privacy ? PRIVACY : TERMS} />
+        </Suspense>
+      </div>
+    )
+  }
   if (!isSupabaseConfigured) {
     return (
       <div className="app">
@@ -83,13 +98,17 @@ function AuthedApp() {
     )
   }
   return (
-    <ProfiledApp
-      userId={user.id}
-      email={user.email ?? ''}
-      // El nombre visible sale de los metadatos del proveedor y, si no hay, del
-      // email: la cabecera de Hoy saluda por nombre sin pedir nada extra.
-      displayName={displayNameFrom(user.user_metadata, user.email ?? '')}
-    />
+    <SignedInContext value={user.id}>
+      <ProfiledApp
+        // Otra cuenta sin pasar por el login vuelve a montar todo: nada de la anterior sigue en pantalla.
+        key={user.id}
+        userId={user.id}
+        email={user.email ?? ''}
+        // El nombre visible sale de los metadatos del proveedor y, si no hay, del
+        // email: la cabecera de Hoy saluda por nombre sin pedir nada extra.
+        displayName={displayNameFrom(user.user_metadata, user.email ?? '')}
+      />
+    </SignedInContext>
   )
 }
 

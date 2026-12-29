@@ -2,8 +2,9 @@ import type { Goal } from '@/lib/types'
 import { buildMilestonesFromTemplate, goalsMissingMilestones } from '@/domain/commitment'
 import { getTemplate } from '@/domain/templates'
 import { createMilestones, goalIdsWithMilestones } from '@/services/milestones'
+import { BACKFILL_KEY } from '@/lib/sessionLeftovers'
 
-const FLAG = 'logralo.backfill-v1'
+const FLAG = BACKFILL_KEY
 
 let inflight: Promise<void> | null = null
 

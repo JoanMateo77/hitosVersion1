@@ -63,6 +63,8 @@ const TIPO_DRAFT = {
 
 export const ROUTES: ShotRoute[] = [
   { slug: 'auth', path: '/auth', url: fixed('/'), loggedOut: true },
+  { slug: 'privacidad', path: '/privacidad', url: fixed('/privacidad'), loggedOut: true },
+  { slug: 'terminos', path: '/terminos', url: fixed('/terminos'), loggedOut: true },
   { slug: 'onboarding', path: '/onboarding', url: fixed('/onboarding'), notOnboarded: true },
   { slug: 'hoy', path: '/', url: fixed('/') },
   { slug: 'metas', path: '/metas', url: fixed('/metas') },

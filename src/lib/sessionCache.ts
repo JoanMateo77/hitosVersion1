@@ -4,9 +4,10 @@
  * instante al volver, sin skeleton (ver useCachedData).
  *
  * Las claves incluyen el userId (p. ej. `goals:{userId}`), así que nunca se mezclan
- * datos entre cuentas. Además se vacía al cerrar sesión (ver services/auth.ts).
+ * datos entre cuentas. Además se vacía al cerrar sesión y al cambiar de cuenta.
  */
 const store = new Map<string, unknown>()
+let owner: string | null = null
 
 export const sessionCache = {
   get<T>(key: string): T | undefined {
@@ -23,5 +24,11 @@ export const sessionCache = {
   },
   clear(): void {
     store.clear()
+  },
+  /** La sesión puede cambiar sin pasar por signOut (caducidad u otra pestaña). */
+  claim(userId: string | null): void {
+    if (userId === owner) return
+    store.clear()
+    owner = userId
   },
 }

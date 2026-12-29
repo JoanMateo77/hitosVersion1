@@ -3,6 +3,7 @@ import { resendConfirmation, resetPassword, signIn, signInWithGoogle, signUp } f
 import { IconHito } from '@/components/icons'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { PathIllustration } from '@/components/PathIllustration'
+import { LegalLinks } from '@/components/LegalLinks'
 
 type Mode = 'signin' | 'signup' | 'reset'
 
@@ -342,6 +343,7 @@ export function Auth() {
         <div className="auth__theme">
           <ThemeSwitcher variant="compact" />
         </div>
+        <LegalLinks newTab />
       </div>
     </main>
   )

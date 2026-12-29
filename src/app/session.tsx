@@ -15,6 +15,9 @@ const SessionContext = createContext<SessionValue | null>(null)
 
 export const SessionProvider = SessionContext.Provider
 
+/** Cuenta con sesión, aunque el perfil no haya cargado y no exista SessionProvider. */
+export const SignedInContext = createContext<string | null>(null)
+
 /** Acceso tipado a la sesión. Lanza si se usa fuera del provider (bug de dev). */
 export function useSession(): SessionValue {
   const value = useContext(SessionContext)

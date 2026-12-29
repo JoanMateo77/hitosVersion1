@@ -24,7 +24,8 @@ import {
   type EditItem,
   type RemovedItem,
 } from '@/domain/noteItems'
-import { draftMatches, loadNoteDraft } from '@/lib/noteDraft'
+import { clearNoteDraft, loadNoteDraft } from '@/lib/noteDraft'
+import { isSendingNote } from '@/lib/noteSaves'
 import { seedWizardDraft } from '@/lib/wizardDraft'
 import { todayISO } from '@/lib/date'
 import { Sheet } from '@/components/Sheet'
@@ -32,7 +33,8 @@ import { IconChevronLeft, IconChevronRight } from '@/components/icons'
 import { NoteConvertPicker, NoteMovePicker } from '@/screens/notes/NotePickers'
 import { NoteActions } from '@/screens/notes/NoteActions'
 import { NoteChecklist } from '@/screens/notes/NoteChecklist'
-import { useNoteSave, type SaveStatus } from '@/screens/notes/useNoteSave'
+import { NoteUnsavedText } from '@/screens/notes/NoteUnsavedText'
+import { isOutdatedDraft, useNoteSave, type SaveStatus } from '@/screens/notes/useNoteSave'
 import { noteErrorMessage, notePlaceLabel } from '@/screens/notes/noteUi'
 
 type Panel = 'edit' | 'move' | 'convert'
@@ -78,11 +80,14 @@ export function NoteSheet({
   const { toast, dismiss } = useToast()
   const navigate = useNavigate()
 
-  // Si un guardado anterior de ESTA nota falló, se retoma lo que quedó escrito.
-  const [recovered] = useState(() => {
-    const draft = loadNoteDraft()
-    return draft && draftMatches(draft, note?.id ?? null, newGoalId) ? draft : null
-  })
+  // Si un guardado anterior de ESTA nota falló, se retoma lo que quedó escrito;
+  // si la nota cambió desde entonces, decide la persona (`held`).
+  // Una nota nueva que va en camino no se retoma: la hoja nueva la reemplazaría.
+  const [draft] = useState(() =>
+    loadNoteDraft(userId, note?.id ?? null, newGoalId, (d) => d.noteId === null && isSendingNote(d.draftId)),
+  )
+  const [held, setHeld] = useState(() => (draft && note && isOutdatedDraft(draft, note) ? draft : null))
+  const [recovered] = useState(() => (held ? null : draft))
   const [title, setTitle] = useState(recovered?.title ?? note?.title ?? '')
   const [body, setBody] = useState(recovered?.body ?? note?.body ?? '')
   const [items, setItems] = useState<EditItem[] | null>(() => {
@@ -103,10 +108,12 @@ export function NoteSheet({
       : null,
   }
 
-  const { saved, status, ensureSaved, remember, leave, skipLeave, clearDraft } = useNoteSave({
+  const { saved, status, ensureSaved, remember, leave, skipLeave, clearDraft, adoptDraft } = useNoteSave({
     note,
     newGoalId,
     recovered: recovered !== null,
+    draftId: recovered?.draftId,
+    locked: held !== null,
     written,
     onChange,
     onRemove,
@@ -130,6 +137,20 @@ export function NoteSheet({
 
   const activeGoals = goals.filter((g) => g.status === 'active')
   const archived = saved?.archivedAt != null
+
+  function recoverHeld() {
+    if (!held) return
+    setTitle(held.title)
+    setBody(held.body)
+    setItems(held.items ? toEditItems(held.items, newItemId) : null)
+    adoptDraft()
+    setHeld(null)
+  }
+
+  function discardHeld() {
+    clearNoteDraft(userId, note?.id ?? null, newGoalId)
+    setHeld(null)
+  }
 
   function handleClosed() {
     leave()
@@ -303,7 +324,7 @@ export function NoteSheet({
                 type="button"
                 className="note-place note-place--button"
                 aria-label={`Está en ${place}. Mover`}
-                disabled={busy}
+                disabled={busy || held !== null}
                 onClick={() => setPanel('move')}
               >
                 <span className="note-place__name">{place}</span>
@@ -324,61 +345,65 @@ export function NoteSheet({
 
           {panel === 'edit' && (
             <>
-              <div className="note-editor">
-                <input
-                  className="note-title"
-                  placeholder="Título"
-                  aria-label="Título"
-                  enterKeyHint="next"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !bodyRef.current) return
-                    e.preventDefault()
-                    bodyRef.current.focus()
-                  }}
-                />
-                {items ? (
-                  <NoteChecklist
-                    items={items}
-                    setItems={updateItems}
-                    newItem={newItem}
-                    setNewItem={setNewItem}
-                    autoFocusAdd={isNew}
-                    onRemove={removeItem}
+              {held && <NoteUnsavedText draft={held} onRecover={recoverHeld} onDiscard={discardHeld} />}
+              {/* Siempre presente: montarlo solo al bloquear volvería a montar el editor. */}
+              <fieldset className="fieldset--plain note-fieldset" disabled={held !== null}>
+                <div className="note-editor">
+                  <input
+                    className="note-title"
+                    placeholder="Título"
+                    aria-label="Título"
+                    enterKeyHint="next"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing || !bodyRef.current) return
+                      e.preventDefault()
+                      bodyRef.current.focus()
+                    }}
                   />
-                ) : (
-                  <textarea
-                    ref={bodyRef}
-                    className="note-body"
-                    placeholder="Escribe lo que tengas en mente…"
-                    aria-label="Nota"
-                    autoFocus={isNew}
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                  />
-                )}
-              </div>
+                  {items ? (
+                    <NoteChecklist
+                      items={items}
+                      setItems={updateItems}
+                      newItem={newItem}
+                      setNewItem={setNewItem}
+                      autoFocusAdd={isNew}
+                      onRemove={removeItem}
+                    />
+                  ) : (
+                    <textarea
+                      ref={bodyRef}
+                      className="note-body"
+                      placeholder="Escribe lo que tengas en mente…"
+                      aria-label="Nota"
+                      autoFocus={isNew}
+                      value={body}
+                      onChange={(e) => setBody(e.target.value)}
+                    />
+                  )}
+                </div>
 
-              <NoteActions
-                pinned={saved?.pinned ?? false}
-                archived={archived}
-                isList={items !== null}
-                hasChecked={items?.some((i) => i.done) ?? false}
-                busy={busy}
-                onPin={() =>
-                  void act(async (n) => {
-                    remember(await updateNote(n.id, { pinned: !n.pinned }))
-                  })
-                }
-                onToggleList={toggleList}
-                onMove={() => setPanel('move')}
-                onArchive={() => toggleArchived(close)}
-                onConvert={() => setPanel('convert')}
-                onUncheckAll={() => updateItems(uncheckAll)}
-                onRemoveChecked={removeCheckedItems}
-                onDelete={() => removeNote(close)}
-              />
+                <NoteActions
+                  pinned={saved?.pinned ?? false}
+                  archived={archived}
+                  isList={items !== null}
+                  hasChecked={items?.some((i) => i.done) ?? false}
+                  busy={busy}
+                  onPin={() =>
+                    void act(async (n) => {
+                      remember(await updateNote(n.id, { pinned: !n.pinned }))
+                    })
+                  }
+                  onToggleList={toggleList}
+                  onMove={() => setPanel('move')}
+                  onArchive={() => toggleArchived(close)}
+                  onConvert={() => setPanel('convert')}
+                  onUncheckAll={() => updateItems(uncheckAll)}
+                  onRemoveChecked={removeCheckedItems}
+                  onDelete={() => removeNote(close)}
+                />
+              </fieldset>
             </>
           )}
 

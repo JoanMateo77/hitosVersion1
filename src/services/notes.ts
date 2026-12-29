@@ -1,5 +1,7 @@
 import type { NicheId, Note, NoteItem, NotePlace } from '@/lib/types'
 import { supabase } from '@/lib/supabase'
+import { sameNoteText } from '@/domain/notes'
+import { UserMessageError } from '@/lib/errors'
 
 interface NoteRow {
   id: string
@@ -33,6 +35,16 @@ function mapNote(row: NoteRow): Note {
   }
 }
 
+/** La nota que se quería cambiar ya no está. */
+export class NoteGoneError extends UserMessageError {
+  constructor() {
+    super('Esta nota se eliminó en otro dispositivo.')
+  }
+}
+
+/** `single()` sin ninguna fila. */
+const NO_ROWS = 'PGRST116'
+
 /** ¿El error de PostgREST es "esa tabla no existe"? (migración 0017 sin aplicar) */
 function isMissingTable(error: { code?: string } | null): boolean {
   return error?.code === '42P01' || error?.code === 'PGRST205'
@@ -56,11 +68,25 @@ export async function listNotes(userId: string): Promise<Note[]> {
   return (data as NoteRow[]).map(mapNote)
 }
 
+/** Lanza si no se pudo preguntar: eso no significa que la nota no exista. */
+export async function noteExists(userId: string, id: string): Promise<boolean> {
+  const before = await sessionUserId()
+  const { data, error } = await supabase.from('notes').select('id').eq('id', id).maybeSingle()
+  if (error) throw failure(error)
+  if (data !== null) return true
+  if (before !== userId || (await sessionUserId()) !== userId) throw new Error('Sin sesión con la que comprobarlo')
+  return false
+}
+
 export interface NewNoteInput {
+  /** Fijarlo hace repetible el alta: si ya se había creado, se actualiza. */
+  id?: string
   title?: string | null
   body: string
   items?: NoteItem[] | null
   goalId?: string | null
+  /** Lo que ya se envió para esta alta sin saber si llegó. */
+  sent?: Pick<Note, 'title' | 'body' | 'items'>[]
 }
 
 export async function createNote(userId: string, input: NewNoteInput): Promise<Note> {
@@ -68,6 +94,7 @@ export async function createNote(userId: string, input: NewNoteInput): Promise<N
   const { data, error } = await supabase
     .from('notes')
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       user_id: userId,
       title: input.title ?? null,
       body: input.body,
@@ -77,17 +104,55 @@ export async function createNote(userId: string, input: NewNoteInput): Promise<N
     })
     .select('*')
     .single()
+  if (error?.code === DUPLICATE_KEY && input.id) return repeatCreate(userId, input.id, input)
   if (error) throw failure(error)
   return mapNote(data as NoteRow)
 }
 
+const DUPLICATE_KEY = '23505'
+
+/**
+ * Esa alta ya había llegado. Solo se reescribe si nadie editó la nota desde que
+ * se creó (created_at y updated_at nacen iguales) o si dice algo enviado desde
+ * aquí; si no, va a otra nota.
+ */
+async function repeatCreate(userId: string, id: string, input: NewNoteInput): Promise<Note> {
+  const content = { title: input.title ?? null, body: input.body, items: input.items ?? null }
+  const { data, error } = await supabase.from('notes').select('*').eq('id', id).maybeSingle()
+  if (error) throw failure(error)
+  const row = data as NoteRow | null
+  if (row && sameNoteText(mapNote(row), content)) return mapNote(row)
+  const ours = row && (row.updated_at === row.created_at || input.sent?.some((s) => sameNoteText(mapNote(row), s)))
+  if (ours) {
+    const updated = await supabase
+      .from('notes')
+      .update({ ...content, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      // La condición va también aquí: entre la lectura y la escritura puede llegar otra edición.
+      .eq('updated_at', row.updated_at)
+      .select('*')
+      .maybeSingle()
+    if (updated.error) throw failure(updated.error)
+    if (updated.data) return mapNote(updated.data as NoteRow)
+  }
+  return createNote(userId, { ...input, id: undefined })
+}
+
+async function sessionUserId(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession()
+  return data.session?.user.id ?? null
+}
+
 async function patchNote(id: string, patch: Record<string, unknown>): Promise<Note> {
+  // Sin sesión RLS no devuelve filas: "no hay ninguna" solo vale con la misma antes y después.
+  const user = await sessionUserId()
   const { data, error } = await supabase
     .from('notes')
     .update(patch)
     .eq('id', id)
     .select('*')
     .single()
+  if (error?.code === NO_ROWS && user !== null && (await sessionUserId()) === user) throw new NoteGoneError()
   if (error) throw failure(error)
   return mapNote(data as NoteRow)
 }

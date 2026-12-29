@@ -30,6 +30,7 @@ import { formatPercent } from '@/lib/format'
 import { coverAccent, goalAccent, goalTone, parseGoalColor } from '@/lib/goalAccent'
 import { friendlyError } from '@/lib/errors'
 import { clearFormDraft, loadFormDraft, saveFormDraft } from '@/lib/formDraft'
+import { GOAL_EDIT_DRAFT_PREFIX } from '@/lib/sessionLeftovers'
 import { isGoalClosed } from '@/domain/goals'
 import { appendAccomplishment, milestoneProgress, sessionForNote, weekConsistency } from '@/domain/sessions'
 import {
@@ -85,12 +86,14 @@ import { GoalCoach } from '@/components/coach/GoalCoach'
 import { WEEKDAY_SHORT } from '@/domain/weekdays'
 import { countLabel } from '@/lib/plural'
 
+const goalCacheKey = (userId: string, goalId: string) => `goal:${userId}:${goalId}`
+
 /**
  * Saca una meta borrada del cache de sesión: sin esto, /metas y Hoy la pintan
  * desde el cache hasta revalidar (y la conservan si la revalidación falla).
  */
 function forgetGoalInCache(userId: string, goalId: string) {
-  sessionCache.delete(`goal:${goalId}`)
+  sessionCache.delete(goalCacheKey(userId, goalId))
   sessionCache.delete(`today:${userId}:${todayISO()}`)
   const goalsKey = `goals:${userId}`
   const list = sessionCache.get<{ goals: Goal[] }>(goalsKey)
@@ -415,8 +418,8 @@ export function GoalDetail() {
   const goBack = () => (location.key === 'default' ? navigate('/metas') : navigate(-1))
 
   // Cache de sesión: al volver al detalle se pinta al instante lo último y se revalida
-  // por detrás (sin skeleton). Clave por meta; siempre se entra desde otra pantalla.
-  const cacheKey = `goal:${goalId ?? ''}`
+  // por detrás (sin skeleton). Clave por cuenta y meta; siempre se entra desde otra pantalla.
+  const cacheKey = goalCacheKey(userId, goalId ?? '')
   const cached = sessionCache.get<GoalSnapshot>(cacheKey)
 
   const [goal, setGoal] = useState<Goal | null>(cached?.goal ?? null)
@@ -451,7 +454,7 @@ export function GoalDetail() {
   // Momento focal: la meta quedó lograda. El velo se va solo (won-out).
   const [won, setWon] = useState<string | null>(null)
   // Portada: URL firmada (1 h, cacheada en memoria); null sin foto o mientras carga.
-  const coverUrl = useCoverUrl(goal?.coverPath ?? null)
+  const [coverUrl, dropCover] = useCoverUrl(goal?.coverPath ?? null)
   // Etapa recién cumplida: se enciende 700 ms y se apaga.
   const [justDoneId, setJustDoneId] = useState<string | null>(null)
   const flashTimer = useRef<number | null>(null)
@@ -887,7 +890,7 @@ export function GoalDetail() {
         className={`fc-hero goal-hero${coverUrl ? ' fc-cover' : ''}`}
         style={heroStyle(goal, coverUrl)}
       >
-        {coverUrl && <GoalCover url={coverUrl} />}
+        {coverUrl && <GoalCover url={coverUrl} onError={dropCover} />}
         <div className="goal-hero__bar">
           <BackButton label="Atrás" onClick={goBack} />
           <button className="goal-hero__edit" onClick={() => setEditing(true)}>
@@ -1314,7 +1317,7 @@ function GoalEditor({
 }>) {
   // Borrador a prueba de la recarga automática de la PWA (espejo del Wizard):
   // restaura campo por campo validando tipos; guardar o cancelar lo limpia.
-  const draftKey = `logralo.goal-edit.${goal.id}`
+  const draftKey = `${GOAL_EDIT_DRAFT_PREFIX}${goal.id}`
   const [draft] = useState(() =>
     loadFormDraft<{
       title: string
@@ -1347,10 +1350,6 @@ function GoalEditor({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    saveFormDraft(draftKey, { title, why, targetDate, area, criteria, color, coverOnCard })
-  }, [draftKey, title, why, targetDate, area, criteria, color, coverOnCard])
-
   function submit() {
     if (!title.trim()) return
     setSaving(true)
@@ -1381,6 +1380,12 @@ function GoalEditor({
     color !== goal.color ||
     coverOnCard !== goal.coverOnCard
   const { guard, prompt } = useDiscardGuard(dirty && !saving)
+
+  // Sin cambios no hay borrador: abrir el formulario no es escribir.
+  useEffect(() => {
+    if (dirty) saveFormDraft(draftKey, { title, why, targetDate, area, criteria, color, coverOnCard })
+    else clearFormDraft(draftKey)
+  }, [draftKey, dirty, title, why, targetDate, area, criteria, color, coverOnCard])
 
   function discard() {
     clearFormDraft(draftKey)

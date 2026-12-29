@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import type { Note, NoteItem } from '@/lib/types'
-import { createNote, deleteNote, updateNote } from '@/services/notes'
-import { isBlankNote } from '@/domain/notes'
-import { clearNoteDraft, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { createNote, deleteNote, NoteGoneError, updateNote } from '@/services/notes'
+import { isBlankNote, sameNoteText } from '@/domain/notes'
+import { clearNoteDraft, findNoteDraft, listNoteDrafts, MAX_SENT, newDraftId, saveNoteDraft, type NoteDraft } from '@/lib/noteDraft'
+import { holdDraft, isDraftOpen, isSendingNote, linkNoteLine, openNoteLine } from '@/lib/noteSaves'
 
 /** Lo escrito en la hoja, tal cual (sin limpiar: es lo que se rescata si falla). */
 export interface Written {
@@ -19,6 +20,8 @@ export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 /** Espera tras la última tecla antes de guardar solo. */
 export const AUTOSAVE_MS = 800
 
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i
+
 /** Contenido listo para guardar: título vacío → null, lista sin renglones vacíos. */
 function cleanContent(text: Written) {
   return {
@@ -28,12 +31,28 @@ function cleanContent(text: Written) {
   }
 }
 
-function sameContent(note: Note, content: ReturnType<typeof cleanContent>): boolean {
-  return (
-    note.title === content.title &&
-    note.body === content.body &&
-    JSON.stringify(note.items) === JSON.stringify(content.items)
-  )
+/** ¿La nota cambió desde que se escribió el borrador? Retomarlo solo pisaría ese cambio. */
+export function isOutdatedDraft(draft: NoteDraft, note: Note): boolean {
+  if (draft.baseUpdatedAt === note.updatedAt || sameNoteText(note, cleanContent(draft))) return false
+  return !draft.sent?.some((sent) => sameNoteText(note, sent))
+}
+
+/**
+ * El alta llegó pero la pestaña no se enteró: la nota lleva el id del borrador de
+ * "nota nueva", que sobra o pasa a ser el de esa nota.
+ */
+export function reconcileNewDrafts(userId: string, notes: Note[]): void {
+  for (const draft of listNoteDrafts(userId)) {
+    const note = draft.noteId === null ? notes.find((n) => n.id === draft.draftId) : undefined
+    if (!note || isSendingNote(note.id) || isDraftOpen(note.id)) continue
+    if (!sameNoteText(note, cleanContent(draft))) {
+      if (findNoteDraft(userId, { noteId: note.id, goalId: null })) continue
+      // Con la nota intacta se retoma solo; si la editaron, la persona elige.
+      const baseUpdatedAt = note.updatedAt === note.createdAt ? note.updatedAt : undefined
+      if (!saveNoteDraft({ ...draft, noteId: note.id, goalId: note.goalId, baseUpdatedAt })) continue
+    }
+    clearNoteDraft(userId, null, draft.goalId, draft.draftId)
+  }
 }
 
 /**
@@ -42,14 +61,16 @@ function sameContent(note: Note, content: ReturnType<typeof cleanContent>): bool
  * - al pasar la app a segundo plano (el sistema puede cerrarla);
  * - al salir de la hoja por cualquier vía (cierre animado, atrás, cambio de ruta).
  *
- * Los guardados van en fila: dos seguidos nunca crean la nota dos veces. Si uno
- * falla, lo escrito queda en sessionStorage para retomarlo al reabrir. Una nota
+ * Los guardados van en fila, una por nota: dos seguidos nunca la crean dos veces. Antes de
+ * enviar, lo escrito queda en sessionStorage hasta que la base lo confirma. Una nota
  * creada aquí que termina vacía se elimina al salir (como si no hubiera existido).
  */
 export function useNoteSave({
   note,
   newGoalId,
   recovered,
+  draftId: recoveredId,
+  locked = false,
   written,
   onChange,
   onRemove,
@@ -58,6 +79,10 @@ export function useNoteSave({
   newGoalId: string | null
   /** Hubo un borrador rescatado: se limpia en cuanto algo se guarde. */
   recovered: boolean
+  /** El id del borrador rescatado, para reemplazar ese y no otro. */
+  draftId?: string
+  /** Hay un borrador esperando que la persona elija: nada lo guarda ni lo reemplaza. */
+  locked?: boolean
   written: Written
   onChange: (note: Note) => void
   onRemove: (id: string) => void
@@ -66,27 +91,75 @@ export function useNoteSave({
   const { toast } = useToast()
   const [saved, setSaved] = useState<Note | null>(note)
   const [status, setStatus] = useState<SaveStatus>('idle')
-  const savedRef = useRef<Note | null>(note)
-  const queue = useRef<Promise<unknown>>(Promise.resolve())
   /** true: ya se guardó al salir, o una acción dejó todo listo (no volver a guardar). */
   const doneRef = useRef(false)
-  /**
-   * Hay un borrador en sessionStorage de esta hoja (rescatado al abrir o escrito
-   * por un guardado que falló): el primer guardado que funcione lo borra, para
-   * que no vuelva a aparecer ni pise lo que ya quedó en la base.
-   */
-  const draftPending = useRef(recovered)
+  const [draftId] = useState(() => (recovered ? recoveredId : newDraftId()))
+  const [line] = useState(() => openNoteLine(note?.id ?? draftId ?? newDraftId(), note))
+  /** true: esta hoja tiene un borrador suyo que limpiar. */
+  const ownsDraft = useRef(recovered)
+  /** false: el navegador no dejó escribir el último borrador. */
+  const draftStored = useRef(true)
+  const fromDraft = useRef(recovered)
+  const [firstKey] = useState(() => JSON.stringify(written))
+  const touched = useRef(false)
+
+  useEffect(() => (draftId === undefined ? undefined : holdDraft(draftId)), [draftId])
+
+  /** Dónde puede estar el borrador: el de la nota y, si nació aquí, el de "nota nueva". */
+  function draftSlots() {
+    const id = line.saved?.id
+    const slots = id ? [{ noteId: id as string | null, goalId: newGoalId, draftId }] : []
+    if (note === null) slots.push({ noteId: null, goalId: newGoalId, draftId })
+    return slots
+  }
+  const readDraft = () => draftSlots().map((s) => findNoteDraft(userId, s)).find((d) => d !== null) ?? null
+  function removeDraft() {
+    ownsDraft.current = false
+    for (const s of draftSlots()) clearNoteDraft(userId, s.noteId, s.goalId, s.draftId)
+  }
+  /** La persona eligió recuperar el borrador: se limpia como cualquier otro rescate. */
+  function adoptDraft() {
+    fromDraft.current = true
+    ownsDraft.current = true
+  }
   function clearDraft() {
-    if (!draftPending.current) return
-    draftPending.current = false
-    clearNoteDraft()
+    if (ownsDraft.current) removeDraft()
   }
   const createdHere = note === null
 
   function remember(next: Note) {
-    savedRef.current = next
+    line.saved = next
+    linkNoteLine(next.id, line)
     setSaved(next)
     onChange(next)
+  }
+
+  function draftOf(text: Written): NoteDraft {
+    const base = line.saved
+    const goalId = base ? base.goalId : newGoalId
+    return { userId, noteId: base?.id ?? null, goalId, draftId, baseUpdatedAt: base?.updatedAt, ...text }
+  }
+
+  function writeDraft(text: Written) {
+    // El texto cambia; lo que ya se envió sin respuesta se sigue recordando.
+    const draft = { ...draftOf(text), sent: readDraft()?.sent }
+    draftStored.current = saveNoteDraft(draft)
+    if (!draftStored.current) return
+    ownsDraft.current = true
+    // Una nota nueva que ya se creó deja atrás el borrador de "nota nueva".
+    if (draft.noteId !== null && note === null) clearNoteDraft(userId, null, newGoalId, draftId)
+  }
+
+  /** Tras confirmar `result`: el borrador igual sobra; uno más nuevo pasa a apoyarse en esta versión. */
+  function settleDraft(result: Note, before: Note | null) {
+    const draft = readDraft()
+    if (!draft) return
+    if (sameNoteText(result, cleanContent(draft))) {
+      removeDraft()
+    } else if (draft.baseUpdatedAt === before?.updatedAt) {
+      const next = { ...draft, noteId: result.id, baseUpdatedAt: result.updatedAt, sent: undefined }
+      if (saveNoteDraft(next) && draft.noteId === null) clearNoteDraft(userId, null, newGoalId, draftId)
+    }
   }
 
   /**
@@ -95,49 +168,70 @@ export function useNoteSave({
    * (se borra al salir si queda así).
    */
   function ensureSaved(text: Written = written, keepBlank = false): Promise<Note | null> {
+    // Sin tocar no hay nada propio que enviar: repetir lo leído pisaría lo que aún hace fila.
+    if (!fromDraft.current && !touched.current && JSON.stringify(text) === firstKey) {
+      return line.queue.then(() => line.saved)
+    }
     const content = cleanContent(text)
-    const run = queue.current.then(async () => {
-      const current = savedRef.current
-      const blank = isBlankNote(content)
-      if (current === null && blank) {
-        // Borrar todo el texto rescatado también es descartarlo.
-        clearDraft()
-        return null
+    const blank = isBlankNote(content)
+    const known = line.saved
+    // Se decide antes de encolar: con la red colgada la fila puede no avanzar nunca.
+    if (blank && createdHere) {
+      // Borrar todo el texto rescatado también es descartarlo.
+      if (known === null) clearDraft()
+    } else if (line.pending === 0 && !line.doubtful && known !== null && sameNoteText(known, content)) {
+      clearDraft()
+    } else {
+      writeDraft(text)
+    }
+    line.pending++
+    const run = line.queue.then(async () => {
+      const before = line.saved
+      if (before === null && blank) return null
+      if (before !== null && !line.doubtful && sameNoteText(before, content)) {
+        settleDraft(before, before)
+        return before
       }
-      if (current !== null && (sameContent(current, content) || (keepBlank && blank && createdHere))) {
-        return current
-      }
+      if (before !== null && keepBlank && blank && createdHere) return before
       setStatus('saving')
-      const result = current === null
-        ? await createNote(userId, { ...content, goalId: newGoalId })
-        : await updateNote(current.id, content)
+      const pending = readDraft()
+      const sent = pending?.sent
+      if (pending) saveNoteDraft({ ...pending, sent: [...(pending.sent ?? []), content].slice(-MAX_SENT) })
+      const id = draftId && UUID.test(draftId) ? draftId : undefined
+      const result = before === null
+        ? await createNote(userId, { ...content, id, goalId: newGoalId, sent })
+        : await updateNote(before.id, content)
+      line.doubtful = false
       remember(result)
       setStatus('saved')
-      clearDraft()
+      settleDraft(result, before)
       return result
     })
-    queue.current = run.catch(() => undefined)
+    line.queue = run
+      .catch(() => {
+        line.doubtful = true
+      })
+      .finally(() => {
+        line.pending--
+      })
     return run
   }
 
-  function draftOf(text: Written): NoteDraft {
-    return { noteId: savedRef.current?.id ?? null, goalId: newGoalId, ...text }
-  }
-
-  /** Guardado que no espera nadie: si falla, rescata lo escrito. */
-  function persist(text: Written, keepBlank: boolean, onFail?: () => void) {
-    ensureSaved(text, keepBlank).catch(() => {
+  /** Guardado que no espera nadie: si falla, el borrador ya está escrito. */
+  function persist(text: Written, keepBlank: boolean, onFail?: (rescued: boolean, gone: boolean) => void) {
+    if (locked) return
+    ensureSaved(text, keepBlank).catch((err: unknown) => {
       setStatus('error')
-      saveNoteDraft(draftOf(text))
-      draftPending.current = true
-      onFail?.()
+      const gone = err instanceof NoteGoneError
+      // Fuera de la lista, la pantalla ofrece el borrador como nota nueva.
+      if (gone && line.saved) onRemove(line.saved.id)
+      onFail?.(draftStored.current, gone)
     })
   }
 
   // --- Automático -------------------------------------------------------------
   const writtenKey = JSON.stringify(written)
   const writtenRef = useRef(written)
-  const firstKey = useRef(writtenKey)
   const persistRef = useRef(persist)
   // Los temporizadores y el desmontaje leen lo último escrito, no lo del primer render.
   useEffect(() => {
@@ -146,12 +240,13 @@ export function useNoteSave({
   })
   useEffect(() => {
     // Abrir la hoja no es escribir: sin cambios no hay nada que guardar.
-    if (writtenKey === firstKey.current) return
+    if (writtenKey === firstKey && !touched.current) return
+    touched.current = true
     const t = window.setTimeout(() => {
       if (!doneRef.current) persistRef.current(writtenRef.current, true)
     }, AUTOSAVE_MS)
     return () => window.clearTimeout(t)
-  }, [writtenKey])
+  }, [writtenKey, firstKey])
 
   // --- Segundo plano -------------------------------------------------------------
   useEffect(() => {
@@ -173,18 +268,23 @@ export function useNoteSave({
     const blank = isBlankNote(cleanContent(text))
     if (createdHere && blank) {
       // Se guardó sola mientras tenía texto y después se vació: se elimina.
-      void queue.current.then(async () => {
-        const current = savedRef.current
+      void line.queue.then(async () => {
+        const current = line.saved
         if (current === null) return
         await deleteNote(current.id)
+        line.saved = null
         onRemove(current.id)
       }).catch(() => undefined)
       clearDraft()
       return
     }
-    persist(text, false, () =>
-      toast('No pudimos guardar la nota. La recuperamos al abrirla de nuevo.', 'warning'),
-    )
+    persist(text, false, (rescued, gone) => {
+      const lost = 'No pudimos guardar la nota y este navegador no permite conservar una copia.'
+      const kept = gone
+        ? 'Esa nota se eliminó en otro dispositivo. Puedes recuperar tu texto como nota nueva.'
+        : 'No pudimos guardar la nota. La recuperamos al abrirla de nuevo.'
+      toast(rescued ? kept : lost, 'warning')
+    })
   }
 
   const leaveRef = useRef(leave)
@@ -213,5 +313,5 @@ export function useNoteSave({
     doneRef.current = skip
   }
 
-  return { saved, status, ensureSaved, remember, leave, skipLeave, clearDraft }
+  return { saved, status, ensureSaved, remember, leave, skipLeave, clearDraft, adoptDraft }
 }
