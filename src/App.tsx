@@ -13,6 +13,7 @@ import { LoadingScreen } from '@/components/LoadingScreen'
 import { AppShell } from '@/components/AppShell'
 import { ConfigNeeded } from '@/screens/ConfigNeeded'
 import { Auth } from '@/screens/Auth'
+import { ConfirmAccount } from '@/screens/ConfirmAccount'
 import { UpdatePassword } from '@/screens/UpdatePassword'
 import { PRIVACY, TERMS } from '@/content/legal'
 import { LEGAL_READY } from '@/content/legalOwner'
@@ -73,7 +74,7 @@ export default function App() {
 }
 
 function AuthedApp() {
-  const { user, loading, recovery, clearRecovery } = useAuth()
+  const { user, loading, recovery, clearRecovery, unconfirmed, confirmAccount } = useAuth()
 
   if (loading) {
     return (
@@ -86,6 +87,13 @@ function AuthedApp() {
     return (
       <div className="app">
         <Auth />
+      </div>
+    )
+  }
+  if (unconfirmed) {
+    return (
+      <div className="app">
+        <ConfirmAccount email={user.email ?? ''} onConfirm={confirmAccount} />
       </div>
     )
   }

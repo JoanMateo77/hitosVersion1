@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionCache } from '@/lib/sessionCache'
 import '@/test/providers'
+import { setAccountToConfirm } from './linkedAccount'
 import { useAuth } from './useAuth'
 
 type Listener = (event: string, session: { user: { id: string } } | null) => void
@@ -29,6 +30,7 @@ const emit = (event: string, next: typeof session | null) => act(() => fake.list
 
 beforeEach(() => {
   fake.listeners.clear()
+  localStorage.clear()
   fake.getSession.mockResolvedValue({ data: { session }, error: null })
 })
 
@@ -56,6 +58,27 @@ describe('useAuth', () => {
     expect(result.current.recovery).toBe(true)
     act(() => result.current.clearRecovery())
     expect(result.current.recovery).toBe(false)
+  })
+
+  it('una cuenta que llegó por enlace se confirma una vez, también en otra pestaña o al recargar', async () => {
+    setAccountToConfirm(true)
+    const { result } = renderHook(() => useAuth())
+    await waitFor(() => expect(result.current.user?.id).toBe('user-a'))
+    expect(result.current.unconfirmed).toBe(true)
+    act(() => result.current.confirmAccount())
+    expect(result.current.unconfirmed).toBe(false)
+    const reloaded = renderHook(() => useAuth())
+    await waitFor(() => expect(reloaded.result.current.user?.id).toBe('user-a'))
+    expect(reloaded.result.current.unconfirmed).toBe(false)
+  })
+
+  it('salir de la cuenta ajena olvida la pregunta: la siguiente entrada es propia', async () => {
+    setAccountToConfirm(true)
+    const { result } = renderHook(() => useAuth())
+    await waitFor(() => expect(result.current.unconfirmed).toBe(true))
+    emit('SIGNED_OUT', null)
+    emit('SIGNED_IN', other)
+    expect(result.current.unconfirmed).toBe(false)
   })
 
   it.each([

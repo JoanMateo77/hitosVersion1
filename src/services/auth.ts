@@ -1,3 +1,4 @@
+import { expectSignIn } from '@/app/linkedAccount'
 import { UserMessageError } from '@/lib/errors'
 import { removeDevicePush } from '@/lib/push'
 import type { Session, User } from '@supabase/supabase-js'
@@ -70,6 +71,7 @@ export async function signIn(email: string, password: string): Promise<void> {
  * Google habilitado en Supabase → Authentication → Providers.
  */
 export async function signInWithGoogle(): Promise<void> {
+  expectSignIn()
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: `${window.location.origin}/` },
