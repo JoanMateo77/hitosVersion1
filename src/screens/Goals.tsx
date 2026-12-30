@@ -205,7 +205,7 @@ function GoalCard({
 
   const stateClass = state && state.tone !== 'neutral' ? `chip-state chip-state--${state.tone}` : 'chip-state'
   // Portada en la tarjeta solo si la persona lo pidió; la tinta pasa a blanco sobre la foto.
-  const coverUrl = useCoverUrl(goal.coverOnCard ? goal.coverPath : null)
+  const [coverUrl, dropCover] = useCoverUrl(goal.coverOnCard ? goal.coverPath : null)
   const accent = coverUrl ? coverAccent(goal) : goalAccent(goal)
 
   return (
@@ -216,7 +216,7 @@ function GoalCard({
         onClick={onClick}
         style={accent}
       >
-        {coverUrl && <GoalCover url={coverUrl} />}
+        {coverUrl && <GoalCover url={coverUrl} onError={dropCover} />}
         {/* Banda superior: ícono a la izquierda, patrón del área al centro y la
             estrella (hermana, superpuesta) a la derecha. El título va debajo
             a todo el ancho, así nunca choca con el patrón. */}

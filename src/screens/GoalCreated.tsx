@@ -3,7 +3,6 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { getGoal } from '@/services/goals'
 import { listMilestones } from '@/services/milestones'
 import { listScheduleForGoal } from '@/services/schedule'
-import { getTemplate } from '@/domain/templates'
 import { blockTimeLabel, formatCommitmentSummary, weekdayMon0 } from '@/domain/commitment'
 import { addDays, formatWeekday, todayISO } from '@/lib/date'
 import type { Goal, Milestone, ScheduleBlock } from '@/lib/types'
@@ -71,7 +70,6 @@ export function GoalCreated() {
   // debe mostrar "¡Meta creada!": la mandamos a su detalle real.
   if (goal.status !== 'active') return <Navigate to={`/metas/${goal.id}`} replace />
 
-  const template = getTemplate(goal.templateKey)
   // Próximo día comprometido (hoy..+6): el contrato se vuelve una cita concreta.
   const firstSession = (() => {
     for (let offset = 0; offset < 7; offset++) {
@@ -111,16 +109,16 @@ export function GoalCreated() {
           {cleanWhy && <span className="fc-card__meta goal-created__why">Porque {cleanWhy}</span>}
         </section>
 
-        <div className="card stack goal-created__path">
-          <span className="section-title">Así la vas a lograr</span>
-          {/* Camino real de la meta (tabla milestones); plantilla solo como fallback
-              para metas viejas que todavía no pasaron por el backfill. */}
-          <Roadmap
-            milestones={milestones.length > 0 ? milestones.map((m) => m.title) : template.milestones}
-            currentIndex={milestones.filter((m) => m.doneAt !== null).length}
-            intro
-          />
-        </div>
+        {milestones.length > 0 && (
+          <div className="card stack goal-created__path">
+            <span className="section-title">Así la vas a lograr</span>
+            <Roadmap
+              milestones={milestones.map((m) => m.title)}
+              currentIndex={milestones.filter((m) => m.doneAt !== null).length}
+              intro
+            />
+          </div>
+        )}
 
         {schedule.length > 0 && (
           <div className="card card--tight stack stack--sm">

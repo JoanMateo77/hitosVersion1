@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryQuota, createSupabaseVerifier, handlePlanMeta, MAX_ANSWERS, MAX_BODY_CHARS, type PlanMetaDeps } from './planMeta'
+import { PlannerError } from './plannerError'
 import type { GoalPlan } from '../domain/goalPlan'
 
 const plan: GoalPlan = { schemaVersion: 1, summary: 's', weeklyMinutes: 60, stages: [] }
@@ -138,6 +139,16 @@ describe('handlePlanMeta', () => {
     expect(refund).toHaveBeenCalledTimes(1)
   })
 
+  it('si un modelo respondió algo inservible, el uso se cobra igual', async () => {
+    refund.mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const boom = async () => Promise.reject(new PlannerError('Ningún modelo respondió', true))
+    const base = deps()
+    const res = await handlePlanMeta(req({ title: 'x' }), deps({ planner: { ...base.planner!, plan: boom } }))
+    expect(res.status).toBe(502)
+    expect(refund).not.toHaveBeenCalled()
+  })
+
   it('cobra con el token de la persona y espera la devolución asíncrona antes de responder', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     let refunded = false
@@ -271,6 +282,7 @@ describe('acción day', () => {
 
   it('day with an invalid date or time is 400', async () => {
     expect((await handlePlanMeta(req(dayBody({ date: 'mañana' })), deps())).status).toBe(400)
+    expect((await handlePlanMeta(req(dayBody({ date: '2026-02-31' })), deps())).status).toBe(400)
     expect((await handlePlanMeta(req(dayBody({ now: '8:15' })), deps())).status).toBe(400)
   })
 

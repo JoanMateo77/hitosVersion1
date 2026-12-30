@@ -12,10 +12,10 @@ import {
   moveTaskToDate,
   restoreTask,
   moveTasksToWeek,
-  setTaskStatus,
   updateTask,
   type TaskPatch,
 } from '@/services/tasks'
+import { setTaskStatus } from '@/services/taskFocus'
 import {
   capacityLabel,
   dayLoad,
@@ -34,14 +34,15 @@ import { useTaskDrag } from '@/screens/tasks/useTaskDrag'
 import { listScheduleForUser } from '@/services/schedule'
 import {
   closeStaleSessions,
+  continueSession as continueClosedSession,
   createSpontaneousSession,
   finishSession,
   generateSessionsForDate,
   listSessionsForDate,
   listSessionsInRange,
   reopenSession,
-  resumeClosedSession,
   resumeSession,
+  SessionChangedError,
   setSessionAccomplishment,
 } from '@/services/sessions'
 import { listEventsInRange, setEventDone } from '@/services/events'
@@ -90,7 +91,6 @@ import { useCheer } from '@/hooks/useCheer'
 import { useStreakBumps } from '@/hooks/useStreakBumps'
 import { useNovedades } from '@/hooks/useNovedades'
 import { useToast } from '@/app/toast'
-import { ensureCommitmentBackfill } from '@/services/backfill'
 import { syncTimezone } from '@/lib/push'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { sessionCache } from '@/lib/sessionCache'
@@ -234,11 +234,9 @@ export function Today() {
 
         // Las sesiones de hoy nacen del compromiso, no de heurísticas.
         const todaySessionList = shouldGenerate
-          ? await generateSessionsForDate(userId, today, loadedBlocks)
+          ? await generateSessionsForDate(userId, today, loadedGoals, loadedBlocks)
           : await listSessionsForDate(userId, today)
 
-        // Migración perezosa al modelo de compromiso (Fase 1). No bloquea.
-        void ensureCommitmentBackfill(userId, loadedGoals).catch(() => {})
         // Recordatorios en TU hora: mantiene profiles.tz al día.
         void syncTimezone(userId)
 
@@ -338,6 +336,8 @@ export function Today() {
         .filter((s) => s.status !== 'skipped')
         .map((s) => ({ session: s, goal: goalById.get(s.goalId) }))
         .filter((x): x is { session: Session; goal: Goal } => x.goal !== undefined)
+        // Pausar una meta quita lo que aún no empezó hoy; lo hecho se queda.
+        .filter((x) => x.goal.status === 'active' || x.session.status !== 'pending')
         // La meta prioritaria ⭐ va primero; no oculta nada, solo ordena.
         .sort((a, b) => {
           const ap = a.goal.id === profile.priorityGoalId ? 0 : 1
@@ -502,6 +502,7 @@ export function Today() {
       await fn()
     } catch (err) {
       rollback?.()
+      if (err instanceof SessionChangedError && err.current) patchSession(err.current.id, err.current)
       toast(friendlyError(err, 'No se pudo guardar el cambio.'), 'warning')
     }
   }
@@ -521,7 +522,7 @@ export function Today() {
     setNotePrompt({ sessionId: s.id, text: '' })
     void withErrorHandling(
       async () => {
-        const updated = await finishSession(s.id, { status, actualValue })
+        const updated = await finishSession(s, { status, actualValue })
         patchSession(s.id, updated)
       },
       () => {
@@ -532,20 +533,15 @@ export function Today() {
   }
 
   /**
-   * "Continuar sesión": si está en pausa, reanuda contando el rato pausado
-   * (misma fórmula que la pantalla de sesión) y abre el cronómetro.
+   * "Continuar sesión": si está en pausa, reanuda, y abre el cronómetro.
    */
   function continueSession(s: Session) {
-    const pausedAt = s.pausedAt
-    if (!pausedAt) {
+    if (!s.pausedAt) {
       navigate(`/sesion/${s.id}`)
       return
     }
-    const accumulated =
-      s.pausedTotalSeconds +
-      Math.max(0, Math.floor((Date.now() - new Date(pausedAt).getTime()) / 1000))
     void withErrorHandling(async () => {
-      const updated = await resumeSession(userId, s.id, accumulated)
+      const updated = await resumeSession(s)
       patchSession(s.id, updated)
       navigate(`/sesion/${s.id}`)
     })
@@ -566,7 +562,7 @@ export function Today() {
 
   function resumeClosed(s: Session) {
     void withErrorHandling(async () => {
-      const updated = await resumeClosedSession(s)
+      const updated = await continueClosedSession(s)
       patchSession(s.id, updated)
       navigate(`/sesion/${updated.id}`)
     })
@@ -581,7 +577,7 @@ export function Today() {
     patchSession(s.id, { status: 'pending', actualValue: null, startedAt: null, endedAt: null })
     void withErrorHandling(
       async () => {
-        const updated = await reopenSession(s.id)
+        const updated = await reopenSession(s)
         patchSession(s.id, updated)
       },
       () => patchSession(s.id, prev),

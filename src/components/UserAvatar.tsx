@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useSession } from '@/app/session'
 import type { Frame } from '@/domain/frames'
 import { avatarInitials } from '@/lib/avatar'
@@ -24,6 +24,9 @@ interface UserAvatarProps {
  */
 export function UserAvatar({ frame, size = 'md', label, className }: Readonly<UserAvatarProps>) {
   const { displayName, email, profile } = useSession()
+  // Por dirección: una foto nueva se vuelve a intentar.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null)
+  const photo = profile.avatarUrl && profile.avatarUrl !== brokenUrl ? profile.avatarUrl : null
   const classes = ['avatar']
   if (size === 'lg') classes.push('avatar--lg')
   if (frame) classes.push('avatar--ring')
@@ -33,7 +36,7 @@ export function UserAvatar({ frame, size = 'md', label, className }: Readonly<Us
 
   return (
     <span className={classes.join(' ')} style={style} {...a11y}>
-      {profile.avatarUrl ? <img src={profile.avatarUrl} alt="" /> : avatarInitials({ displayName, email })}
+      {photo ? <img src={photo} alt="" onError={() => setBrokenUrl(photo)} /> : avatarInitials({ displayName, email })}
     </span>
   )
 }

@@ -27,7 +27,6 @@ async function openPlanner(browser: Browser, viewport: { width: number; height: 
   await page.addInitScript(
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
       // El tour tiene su propia prueba (ia-tour.spec.ts); aquí ya se vio.
       localStorage.setItem('logralo.tour.organizar-ia', '1')
     },

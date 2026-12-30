@@ -17,6 +17,7 @@ import { DAY_AREAS, type DayArea } from '../domain/dayPlan.js'
 import { WEEK_MAX_DAYS, WEEK_MAX_TASKS, WEEK_MESSAGE_MAX, type WeekPlanContext, type WeekPlanDay } from '../domain/weekPlan.js'
 import { isRecord, readTime } from '../domain/aiJson.js'
 import { DAY_DEFAULTS, type DayItem } from '../domain/dayPlan.js'
+import { PlannerError } from './plannerError.js'
 import type { GoalPlanner } from './goalPlanner.js'
 import type { MemoryTake, QuotaRefund } from './quotaStore.js'
 
@@ -99,7 +100,6 @@ function readChatContext(b: Record<string, unknown>, input: GoalPlanInput): Chat
   }
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 /** Lo que ya hay en el día más el borrador: existentes y nuevos, con margen. */
 const DAY_MAX_CONTEXT_ITEMS = 60
 
@@ -132,10 +132,10 @@ interface DayRequest {
 
 /** null si el pedido de agenda no es válido. */
 function readDayRequest(b: Record<string, unknown>): DayRequest | null {
-  const date = str(b.date)
+  const date = readDate(b.date)
   const now = str(b.now)
   const message = str(b.message)?.trim() ?? ''
-  if (!date || !ISO_DATE.test(date) || !readTime(now) || !now) return null
+  if (!date || !readTime(now) || !now) return null
   if (!message || message.length > DAY_MESSAGE_MAX) return null
   const goals = (Array.isArray(b.goals) ? b.goals : [])
     .map((g) => (g != null && typeof g === 'object' ? (g as Record<string, unknown>) : null))
@@ -284,8 +284,9 @@ export async function handlePlanMeta(request: Request, deps: PlanMetaDeps): Prom
     return json(200, await runAction(req, planner, () => deps.loadSignals(userId, token)))
   } catch (err) {
     console.error('[plan-meta] fallo del planner:', err instanceof Error ? err.message : 'desconocido')
-    // Se espera: en serverless lo pendiente tras responder puede no correr.
-    await refundQuota()
+    // Se espera: en serverless lo pendiente tras responder puede no correr. Lo que un
+    // modelo respondió ya se pagó: devolverlo dejaría repetir gratis un pedido que nunca sirve.
+    if (!(err instanceof PlannerError && err.answered)) await refundQuota()
     return json(502, { error: { code: 'ai_unavailable' } })
   }
 }

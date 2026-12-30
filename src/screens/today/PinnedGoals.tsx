@@ -33,7 +33,7 @@ export function PinnedGoals({ goals, onOpen }: Readonly<PinnedGoalsProps>) {
 
 /** Tarjeta compacta: color de la meta (propio o del área) y, si se pidió, su portada. */
 function PinnedGoalCard({ goal, onOpen }: Readonly<{ goal: Goal; onOpen: (id: string) => void }>) {
-  const coverUrl = useCoverUrl(goal.coverOnCard ? goal.coverPath : null)
+  const [coverUrl, dropCover] = useCoverUrl(goal.coverOnCard ? goal.coverPath : null)
   return (
     <button
       type="button"
@@ -41,7 +41,7 @@ function PinnedGoalCard({ goal, onOpen }: Readonly<{ goal: Goal; onOpen: (id: st
       style={coverUrl ? coverAccent(goal) : goalAccent(goal)}
       onClick={() => onOpen(goal.id)}
     >
-      {coverUrl && <GoalCover url={coverUrl} />}
+      {coverUrl && <GoalCover url={coverUrl} onError={dropCover} />}
       {/* Igual que en Metas: la tarjeta lleva el color de la meta y su tinta
           (versión compacta de .fc-card). */}
       <NicheGlyph area={goal.area} tone={goalTone(goal)} size="md" />

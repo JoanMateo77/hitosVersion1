@@ -1,0 +1,223 @@
+// Una nota escrita desde dos dispositivos, con respuestas perdidas y envíos que llegan tarde.
+// Código: saveNoteText en src/services/notes.ts y keepBoth en src/screens/notes/useNoteSave.ts.
+
+type Device;
+
+const CAS: Bool; // guardar solo sobre la versión leída
+const REMEMBER: Bool; // reconocer los envíos propios que quedaron sin respuesta
+const EDITS: Int;
+
+// Cada texto es único: quién lo escribió y cuál de sus versiones es.
+type Text =
+    | Original
+    | By(Device, Int)
+
+struct Send {
+    from: Device,
+    text: Text,
+    base: Text,
+}
+
+struct Sheet {
+    n: Int, // cuántas versiones ha escrito
+    text: Text, // lo que se ve en la hoja
+    base: Text, // la versión de la base que conoce
+    sent: Set<Text>, // enviado y sin confirmar
+    copied: Bool, // su texto vive en una nota aparte
+}
+
+struct State {
+    note: Text,
+    sheets: Map<Device, Sheet>,
+    wire: Set<Send>,
+    copies: Set<Text>,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            note: Original,
+            sheets:
+                {
+                    d -> Sheet {
+                        n: 0,
+                        text: Original,
+                        base: Original,
+                        sent: {},
+                        copied: false,
+                    } for d: Device
+                },
+            wire: {},
+            copies: {},
+        }
+    }
+
+    fn set(self, d: Device, s: Sheet) -> State {
+        Self {
+            ..self,
+            sheets: self.sheets.update(d, s),
+        }
+    }
+
+    action edit(self, d: Device) -> State {
+        let s = self.sheets[d];
+        require s.n < EDITS && !s.copied;
+        self.set(
+            d,
+            Sheet {
+                ..s,
+                n: s.n + 1,
+                text: By(d, s.n + 1),
+            }
+        )
+    }
+
+    // El envío sale; su respuesta puede perderse y el envío, llegar más tarde.
+    action send_and_lose_answer(self, d: Device) -> State {
+        let s = self.sheets[d];
+        require s.text != s.base && !s.copied;
+        let sent = Sheet {
+            ..s,
+            sent: s.sent | {s.text},
+        };
+        Self {
+            ..self.set(d, sent),
+            wire: self.wire | {Send { from: d, text: s.text, base: s.base }},
+        }
+    }
+
+    action late_arrival(self, m: Send) -> State {
+        require m in self.wire;
+        let after = Self {
+            ..self,
+            wire: self.wire - {m},
+        };
+        if CAS && self.note != m.base {
+            after
+        } else {
+            Self {
+                ..after,
+                note: m.text,
+            }
+        }
+    }
+
+    // Guardado con respuesta: compara, relee si no coincide y decide.
+    action save(self, d: Device) -> State {
+        let s = self.sheets[d];
+        require s.text != s.base && !s.copied;
+        let ours = self.note == s.base || self.note == s.text || (REMEMBER && self.note in s.sent);
+        if !CAS || ours {
+            Self {
+                ..self.set(
+                    d,
+                    Sheet {
+                        ..s,
+                        base: s.text,
+                        sent: {},
+                    }
+                ),
+                note: s.text,
+            }
+        } else {
+            Self {
+                ..self.set(
+                    d,
+                    Sheet {
+                        ..s,
+                        copied: true,
+                    }
+                ),
+                copies: self.copies | {s.text},
+            }
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            any d: Device { self.edit(d), self.send_and_lose_answer(d), self.save(d) },
+            any m in self.wire {
+                self.late_arrival(m)
+            },
+        }
+    }
+
+    // Un texto solo se reemplaza por otro de quien lo escribió o de quien lo leyó.
+    fn nobody_overwrites_unseen_text(self, next: State) -> Bool {
+        (self.note != next.note)
+        ==> match next.note {
+            Original => false,
+            By(d, k) => match self.note {
+                Original => true,
+                By(author, j) => author == d || self.sheets[d].base == self.note,
+            },
+        }
+    }
+
+    // Con un solo dispositivo escribiendo nunca aparece una nota de más.
+    fn no_copy_when_alone(self) -> Bool {
+        (
+            exists d: Device {
+                all o: Device {
+                    o == d || self.sheets[o].n == 0
+                }
+            }
+        )
+        ==> self.copies == {}
+    }
+
+    fn my_text_never_goes_back(self, next: State) -> Bool {
+        match self.note {
+            Original => true,
+            By(d, j) => match next.note {
+                By(e, k) => d != e || k >= j,
+                Original => false
+            },
+        }
+    }
+
+    fn never_conflicts(self) -> Bool {
+        self.copies == {}
+    }
+}
+
+model code {
+    type Device = {a, b};
+    const CAS = true;
+    const REMEMBER = true;
+    const EDITS = 2;
+    init = State::init;
+    next = State::next;
+    invariants = [State::no_copy_when_alone];
+    step_properties = [
+        State::nobody_overwrites_unseen_text,
+        State::my_text_never_goes_back,
+    ];
+    deadlock = false;
+}
+
+model bug_last_write_wins {
+    ..code;
+    const CAS = false;
+    step_properties = [State::nobody_overwrites_unseen_text];
+    expect = step_property(State::nobody_overwrites_unseen_text);
+}
+
+model bug_late_answer_restores_old_text {
+    ..code;
+    const CAS = false;
+    step_properties = [State::my_text_never_goes_back];
+    expect = step_property(State::my_text_never_goes_back);
+}
+
+model bug_own_text_looks_foreign {
+    ..code;
+    const REMEMBER = false;
+    expect = invariant(State::no_copy_when_alone);
+}
+
+model reaches_conflicts {
+    ..code;
+    invariants = [State::never_conflicts];
+    expect = invariant(State::never_conflicts);
+}

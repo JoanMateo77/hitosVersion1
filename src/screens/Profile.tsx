@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useSession } from '@/app/session'
 import { useToast } from '@/app/toast'
 import { deleteAccount, signOut } from '@/services/auth'
+import { SignOutButton } from '@/components/SignOutButton'
 import { setDailyDigestTime, setFocusTimes, updateRhythm, uploadAvatar } from '@/services/profile'
 import { FocusTimesPicker } from '@/screens/tasks/FocusTimesPicker'
 import { disablePush, enablePush, getPushState } from '@/lib/push'
@@ -21,6 +22,7 @@ import { FRAMES } from '@/domain/frames'
 import { useStreakFrame } from '@/hooks/useStreakFrame'
 import { UserAvatar } from '@/components/UserAvatar'
 import { Disclosure } from '@/components/Disclosure'
+import { LegalLinks } from '@/components/LegalLinks'
 import { NOVEDADES } from '@/content/novedades'
 import { formatLongDate } from '@/lib/date'
 import type { PreferredMoment } from '@/lib/types'
@@ -140,6 +142,8 @@ export function ProfileScreen() {
       await signOut()
     } catch (err) {
       toast(friendlyError(err, 'No se pudo cerrar sesión. Inténtalo de nuevo.'), 'warning')
+      // Los recordatorios ya se quitaron antes de intentarlo.
+      setPush(await getPushState().catch(() => 'unsupported' as const))
       setSigningOut(false)
     }
   }
@@ -447,9 +451,7 @@ export function ProfileScreen() {
       {/* ----- Cuenta ----- */}
       <section className="card stack stack--sm" aria-label="Cuenta">
         <h2 className="section-title">Cuenta</h2>
-        <button className="btn btn--ghost btn--block" onClick={handleSignOut} disabled={signingOut}>
-          {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
-        </button>
+        <SignOutButton userId={userId} className="btn btn--ghost btn--block" busy={signingOut} onSignOut={handleSignOut} />
         {!confirmDelete ? (
           <button
             className="btn--link"
@@ -477,6 +479,7 @@ export function ProfileScreen() {
       </section>
 
       {/* ----- Acerca de ----- */}
+      <LegalLinks />
       <p className="faint tiny profile-foot">
         Lógralo · Desarrollado por Seki Software
       </p>

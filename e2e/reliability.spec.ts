@@ -19,7 +19,6 @@ async function open(browser: Browser, path: string, edit?: (t: Tables) => void) 
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )
@@ -130,7 +129,10 @@ test('closing an edited task asks before dropping the changes', async ({ browser
 })
 
 test('the Agenda never shows an empty day when it could not load it', async ({ browser }) => {
-  const page = await open(browser, '/calendario')
+  // Sin meta: con ella, los días que tienen sesión de esa meta el evento se pliega dentro.
+  const page = await open(browser, '/calendario', (t) => {
+    for (const e of t.events) e.goal_id = null
+  })
   await expect(page.getByText('Demo de la app con amigos')).toBeVisible()
   const recover = await failing(page, 'events', 'GET')
   await page.getByRole('button', { name: 'Siguiente' }).click()
@@ -284,7 +286,6 @@ test('what is past its time sits apart from what is left for today', async ({ br
   await page.addInitScript(
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )

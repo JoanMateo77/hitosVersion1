@@ -148,13 +148,13 @@ export function TaskFocus() {
   async function begin(current: Task) {
     setBreakEndsAt(null)
     setNotice(null)
-    setTask(await startFocus(current.id, new Date()))
+    setTask(await startFocus(current, new Date()))
   }
 
   function start() {
     if (!task) return
     void guard(async () => {
-      const others = await findOtherTimers(userId, task.id)
+      const others = await findOtherTimers(userId, { taskId: task.id })
       if (others.tasks.length > 0 || others.sessionIds.length > 0) {
         setConflict(others)
         return

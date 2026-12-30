@@ -1,7 +1,11 @@
+import { expectSignIn } from '@/app/linkedAccount'
 import { UserMessageError } from '@/lib/errors'
+import { removeDevicePush } from '@/lib/push'
 import type { Session, User } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase'
+import { AUTH_STORAGE_KEY, supabase } from '@/lib/supabase'
 import { sessionCache } from '@/lib/sessionCache'
+import { clearSessionData } from '@/lib/sessionLeftovers'
+import { deleteAccountPhotos } from '@/services/accountPhotos'
 
 /** Traduce los errores de auth de Supabase a mensajes claros en español. */
 function translateAuthError(message: string): string {
@@ -67,6 +71,7 @@ export async function signIn(email: string, password: string): Promise<void> {
  * Google habilitado en Supabase → Authentication → Providers.
  */
 export async function signInWithGoogle(): Promise<void> {
+  expectSignIn()
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: `${window.location.origin}/` },
@@ -94,19 +99,80 @@ export async function updatePassword(password: string): Promise<void> {
 
 export async function signOut(): Promise<void> {
   sessionCache.clear()
+  await removeDevicePush()
   const { error } = await supabase.auth.signOut()
+  // Si falla, la sesión sigue abierta y sus borradores se conservan.
   if (error) throw new UserMessageError(translateAuthError(error.message))
+  clearSessionData()
+}
+
+/** Más que PUSH_REMOVAL_LIMIT_MS: da tiempo al cierre normal antes de forzarlo. */
+export const SIGN_OUT_LIMIT_MS = 8000
+
+/**
+ * Salida que no depende del servidor. Si el cierre normal no responde, los datos de la cuenta se quedan:
+ * claimSessionData los aparta cuando entra otra.
+ */
+export async function forceSignOut(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const closed = await Promise.race([
+    signOut().then(
+      () => true,
+      () => false,
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), SIGN_OUT_LIMIT_MS)
+    }),
+  ])
+  clearTimeout(timer)
+  if (!closed) dropStoredSession()
 }
 
 /**
- * Borra la cuenta y TODOS sus datos (RPC con privilegios del servidor; las
- * tablas hijas caen por ON DELETE CASCADE). Después cerramos la sesión local.
+ * Borra las fotos, la cuenta y TODOS sus datos (RPC con privilegios del
+ * servidor; las tablas hijas caen por ON DELETE CASCADE), limpia el dispositivo
+ * y cierra la sesión local.
  */
 export async function deleteAccount(): Promise<void> {
+  const uid = (await getSession())?.user.id
+  if (!uid) throw new UserMessageError('Tu sesión expiró. Vuelve a entrar para eliminar tu cuenta.')
+  // Las fotos van primero: sin cuenta ya no hay sesión con la que borrarlas.
+  let photos: number
+  try {
+    photos = await deleteAccountPhotos(uid)
+  } catch {
+    throw new UserMessageError(
+      'No pudimos borrar todas tus fotos, así que tu cuenta no se eliminó (algunas fotos pueden haberse borrado). Revisa tu conexión e inténtalo de nuevo.',
+    )
+  }
   sessionCache.clear()
   const { error } = await supabase.rpc('delete_my_account')
-  if (error) throw new UserMessageError(translateAuthError(error.message))
-  await supabase.auth.signOut().catch(() => {})
+  if (error) {
+    throw new UserMessageError(
+      photos > 0
+        ? 'Tus fotos ya se borraron, pero no pudimos eliminar tu cuenta. Inténtalo de nuevo.'
+        : 'No pudimos eliminar tu cuenta. Inténtalo de nuevo.',
+    )
+  }
+  // Después del RPC: si la cuenta no se borró, sus avisos y borradores se quedan.
+  // La fila de push_subscriptions ya cayó en cascada; esto cancela la del navegador.
+  await removeDevicePush()
+  const closed = await supabase.auth.signOut().then(
+    ({ error: signOutError }) => !signOutError,
+    () => false,
+  )
+  clearSessionData()
+  if (!closed) dropStoredSession()
+}
+
+/** Sin red, signOut conserva la sesión aun con scope 'local': se quita a mano y se recarga. */
+function dropStoredSession(): void {
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEY)
+  } catch {
+    /* sin almacenamiento la sesión solo vivía en memoria */
+  }
+  location.replace('/')
 }
 
 export async function getSession(): Promise<Session | null> {

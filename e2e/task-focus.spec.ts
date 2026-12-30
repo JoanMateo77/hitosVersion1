@@ -22,7 +22,6 @@ async function open(page: Page, url: string, tables: Tables = buildFixtures({ on
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('hito-theme', 'claro')
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )

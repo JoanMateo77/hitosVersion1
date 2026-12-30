@@ -46,7 +46,6 @@ test('week planner proposes a day per task, saves an accepted day and undoes it'
     ({ key, session }) => {
       localStorage.setItem(key, JSON.stringify(session))
       localStorage.setItem('logralo.tour.organizar-ia', '1')
-      sessionStorage.setItem('logralo.backfill-v1', '1')
     },
     { key: SESSION_STORAGE_KEY, session: mockSession() },
   )

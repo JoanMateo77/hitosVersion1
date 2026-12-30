@@ -1,0 +1,7 @@
+{
+  "name": "logralo-spec",
+  "private": true,
+  "description": "Modelos formales (Spock). Aparte de la app: el binario pesa 227 MB y no debe llegar a los despliegues.",
+  "scripts": { "check": "spock fmt --check session_clock.spock single_timer.spock note_saves.spock && spock check session_clock.spock single_timer.spock note_saves.spock --quiet" },
+  "devDependencies": { "spock-cli": "0.21.0" }
+}

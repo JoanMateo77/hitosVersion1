@@ -1,7 +1,19 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Quién abrió cada modal, para poder volver más atrás cuando uno reemplaza a otro. */
+const openers = new WeakMap<HTMLElement, HTMLElement[]>()
+
+/** El elemento con foco y, si vive dentro de otro modal, también quien abrió ese modal. */
+function currentOpeners(): HTMLElement[] {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return []
+  const chain = [active]
+  for (let el: HTMLElement | null = active; el; el = el.parentElement) chain.push(...(openers.get(el) ?? []))
+  return chain
+}
 
 /**
  * Atrapa el foco dentro de `ref` mientras está montado (modales / hojas):
@@ -18,10 +30,13 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, onClose: () => 
     onCloseRef.current = onClose
   })
 
+  // Al montar, un campo con autoFocus ya se quedó con el foco: se mira antes.
+  const [chain] = useState(currentOpeners)
+
   useEffect(() => {
     const node = ref.current
     if (!node) return
-    const previouslyFocused = document.activeElement as HTMLElement | null
+    openers.set(node, chain)
 
     const items = () =>
       Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
@@ -54,7 +69,9 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, onClose: () => 
     node.addEventListener('keydown', onKeyDown)
     return () => {
       node.removeEventListener('keydown', onKeyDown)
-      previouslyFocused?.focus?.()
+      // Si el foco ya está en otro sitio (la hoja que reemplazó a esta), no se toca.
+      if (node.isConnected || (document.activeElement && document.activeElement !== document.body)) return
+      chain.find((el) => el.isConnected)?.focus()
     }
-  }, [ref])
+  }, [ref, chain])
 }

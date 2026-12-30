@@ -134,7 +134,7 @@ export async function discardGoalCover(coverPathToDrop: string | null): Promise<
 const RENEW_MARGIN_MS = 5 * 60 * 1000
 const urlCache = new Map<string, { url: Promise<string>; expiresAt: number }>()
 
-function forgetCoverUrl(path: string): void {
+export function forgetCoverUrl(path: string): void {
   urlCache.delete(path)
 }
 

@@ -1,0 +1,177 @@
+// Un solo cronómetro a la vez, con varias pantallas empezando a la vez.
+// Código: runAlone en src/services/sessions.ts; índice único en la migración 0024.
+
+type Screen;
+
+const UNIQUE: Bool; // la base rechaza un segundo reloj en marcha (0024)
+const START_FIRST: Bool; // alternativa descartada: empezar y después pausar a los demás
+
+// Cada pantalla empieza su propia sesión: el reloj se llama como la pantalla.
+type Step =
+    | Idle
+    | Paused
+    | Started
+    | Rejected
+    | PausedAgain
+    | Done
+    | Failed
+
+struct State {
+    running: Set<Screen>,
+    at: Map<Screen, Step>,
+}
+
+impl State {
+    action init() -> State {
+        State { running: {}, at: {s -> Idle for s: Screen} }
+    }
+
+    fn go(self, s: Screen, to: Step) -> State {
+        Self {
+            ..self,
+            at: self.at.update(s, to),
+        }
+    }
+
+    // Un solo UPDATE: pausa todo lo que corre menos lo propio.
+    fn pause_others(self, s: Screen, to: Step) -> State {
+        Self {
+            ..self.go(s, to),
+            running: self.running & {s},
+        }
+    }
+
+    fn try_start(self, s: Screen, or: Step) -> State {
+        if UNIQUE && !(self.running <= {s}) {
+            self.go(s, or)
+        } else {
+            Self {
+                ..self.go(s, if START_FIRST { Started } else { Done }),
+                running: self.running | {s},
+            }
+        }
+    }
+
+    action pause(self, s: Screen) -> State {
+        match self.at[s] {
+            Idle => {
+                require !START_FIRST;
+                self.pause_others(s, Paused)
+            },
+            Started => self.pause_others(s, Done),
+            Rejected => self.pause_others(s, PausedAgain),
+            _ => {
+                require false;
+                self
+            },
+        }
+    }
+
+    action start(self, s: Screen) -> State {
+        match self.at[s] {
+            Idle => {
+                require START_FIRST;
+                self.try_start(s, Failed)
+            },
+            Paused => self.try_start(s, Rejected),
+            PausedAgain => self.try_start(s, Failed),
+            _ => {
+                require false;
+                self
+            },
+        }
+    }
+
+    action next(self) -> State {
+        any s: Screen { self.pause(s), self.start(s) }
+    }
+
+    fn finished(self) -> Bool {
+        all s: Screen {
+            self.at[s] == Done || self.at[s] == Failed
+        }
+    }
+
+    fn one_timer(self) -> Bool {
+        self.running.len() <= 1
+    }
+
+    // Si alguien tocó "Comenzar", al final algo corre.
+    fn something_runs(self) -> Bool {
+        self.finished() ==> self.running.len() > 0
+    }
+
+    fn nobody_is_rejected(self) -> Bool {
+        all s: Screen {
+            self.at[s] != Failed
+        }
+    }
+
+    fn everyone_ends() -> Temporal {
+        eventually(State::finished)
+    }
+}
+
+model with_index {
+    type Screen = {a, b};
+    const UNIQUE = true;
+    const START_FIRST = false;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::one_timer,
+        State::something_runs,
+        State::nobody_is_rejected,
+    ];
+    properties = [State::everyone_ends];
+    fairness = [weakly_fair(fn(s: State) { s.next() })];
+    terminal = State::finished;
+}
+
+model with_index_three_screens {
+    ..with_index;
+    type Screen = {a, b, c};
+    invariants = [
+        State::one_timer,
+        State::something_runs,
+    ];
+}
+
+// Un reintento alcanza para dos pantallas; con tres a la vez alguien puede ver un error y repetir.
+model three_screens_may_reject {
+    ..with_index;
+    type Screen = {a, b, c};
+    invariants = [State::nobody_is_rejected];
+    properties = [];
+    expect = invariant(State::nobody_is_rejected);
+}
+
+// Sin la migración 0024 dos pantallas a la vez dejan dos relojes corriendo.
+model without_index {
+    ..with_index;
+    const UNIQUE = false;
+    invariants = [State::one_timer];
+    properties = [];
+    expect = invariant(State::one_timer);
+}
+
+// Empezar primero y pausar después parece más simple, pero puede dejar todo detenido.
+model start_first {
+    ..with_index;
+    const UNIQUE = false;
+    const START_FIRST = true;
+    invariants = [State::something_runs];
+    properties = [];
+    expect = invariant(State::something_runs);
+}
+
+// Con el índice, nunca hay dos: para cualquier número de pantallas (spock prove).
+model unbounded {
+    const UNIQUE = true;
+    const START_FIRST = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::one_timer];
+    inductive = [State::one_timer];
+    deadlock = false;
+}

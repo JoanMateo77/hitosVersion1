@@ -10,8 +10,8 @@ SQL Editor → pegar `supabase/migrations/0008_push.sql` → Run.
 
 ## 2. Desplegar la Edge Function
 
-Con la CLI de Supabase, desde la raíz del repo (la función tiene dos archivos,
-`index.ts` y `digest.ts`, así que ya no sirve pegarla en el dashboard):
+Con la CLI de Supabase, desde la raíz del repo (la función tiene varios archivos,
+así que ya no sirve pegarla en el dashboard):
 
 ```sh
 supabase functions deploy send-reminders --no-verify-jwt
@@ -26,13 +26,14 @@ Edge Functions → **Secrets** → agregar:
 | Secret | Valor |
 |---|---|
 | `VAPID_PUBLIC_KEY` | `BPtKL0EDHswTkyiOKfHrgKdaWRSfMjAgkz9y8T981ymfE2y91IWWNcpMLIvWaWjqsNM5EIdfgfUG9Z2NwLWWT84` |
-| `VAPID_PRIVATE_KEY` | (la clave privada que te pasó Claude en el chat — guárdala también en tu gestor de contraseñas; NUNCA va al repo) |
+| `VAPID_PRIVATE_KEY` | (la privada del par; `npx web-push generate-vapid-keys` crea uno nuevo. Guárdala en tu gestor de contraseñas; NUNCA va al repo) |
 | `VAPID_SUBJECT` | `mailto:tu-correo@ejemplo.com` |
 | `CRON_SECRET` | un texto largo aleatorio que inventes (es la llave del cron) |
 
 ## 4. Programar el cron (cada 5 minutos)
 
-SQL Editor → Run (reemplaza `TU_CRON_SECRET` por el del paso 3):
+SQL Editor → Run. Primero guarda en Vault el mismo valor del paso 3 (Dashboard →
+Vault → **New secret**, nombre `cron_secret`): así no queda escrito en la tabla del cron.
 
 ```sql
 create extension if not exists pg_cron;
@@ -44,7 +45,8 @@ select cron.schedule(
   $$
   select net.http_post(
     url := 'https://nrihktdrzpjzhaupsbnb.supabase.co/functions/v1/send-reminders',
-    headers := '{"x-cron-key": "TU_CRON_SECRET"}'::jsonb
+    headers := jsonb_build_object('x-cron-key',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'cron_secret'))
   )
   $$
 );

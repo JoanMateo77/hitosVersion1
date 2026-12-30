@@ -1,7 +1,7 @@
 import type { Goal, GoalColor, GoalStatus, NicheId } from '@/lib/types'
+import { isUniqueViolation, UserMessageError } from '@/lib/errors'
 import { supabase } from '@/lib/supabase'
 import { parseGoalColor } from '@/lib/goalAccent'
-import { UserMessageError } from '@/lib/errors'
 import { isMissingColumn } from '@/services/postgrestErrors'
 
 interface GoalRow {
@@ -46,6 +46,8 @@ function mapGoal(row: GoalRow): Goal {
 
 /** Datos que entrega el wizard (Mecanismo E) para crear una meta. */
 export interface NewGoalInput {
+  /** Lo fija el asistente: así repetir un alta que ya había llegado no crea otra meta. */
+  id?: string
   title: string
   why: string | null
   targetDate: string | null
@@ -75,10 +77,22 @@ export async function getGoal(goalId: string): Promise<Goal | null> {
   return data ? mapGoal(data as GoalRow) : null
 }
 
+/** Repetir con el mismo `id` reemplaza el intento anterior, que quedó sin etapas ni agenda. */
 export async function createGoal(userId: string, input: NewGoalInput): Promise<Goal> {
-  const { data, error } = await supabase
+  const { data, error } = await insertGoal(userId, input)
+  if (!error) return mapGoal(data as GoalRow)
+  if (!input.id || !isUniqueViolation(error)) throw new Error(error.message)
+  await deleteGoal(userId, input.id)
+  const retry = await insertGoal(userId, input)
+  if (retry.error) throw new Error(retry.error.message)
+  return mapGoal(retry.data as GoalRow)
+}
+
+function insertGoal(userId: string, input: NewGoalInput) {
+  return supabase
     .from('goals')
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       user_id: userId,
       title: input.title,
       why: input.why,
@@ -89,8 +103,6 @@ export async function createGoal(userId: string, input: NewGoalInput): Promise<G
     })
     .select('*')
     .single()
-  if (error) throw new Error(error.message)
-  return mapGoal(data as GoalRow)
 }
 
 export async function setGoalStatus(goalId: string, status: GoalStatus): Promise<Goal> {

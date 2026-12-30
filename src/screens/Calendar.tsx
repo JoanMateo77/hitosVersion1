@@ -57,10 +57,10 @@ import {
   deleteTask,
   restoreTask,
   listTasksForAgenda,
-  setTaskStatus,
   updateTask,
   type TaskPatch,
 } from '@/services/tasks'
+import { setTaskStatus } from '@/services/taskFocus'
 import { gapSuggestions, sortForWeek, unscheduled, weekLoad } from '@/domain/weekTasks'
 import { dropPatch, undoPatch } from '@/domain/taskDrop'
 import { useTaskDrag } from '@/screens/tasks/useTaskDrag'
@@ -80,12 +80,13 @@ import {
   setSessionPlannedTime,
   skipSession,
   unskipSession,
-  SESSION_CHANGED_MESSAGE,
+  SessionChangedError,
 } from '@/services/sessions'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { goalAccent } from '@/lib/goalAccent'
 import { friendlyError } from '@/lib/errors'
 import { clearFormDraft, loadFormDraft, saveFormDraft } from '@/lib/formDraft'
+import { EVENT_EDIT_DRAFT_PREFIX } from '@/lib/sessionLeftovers'
 import {
   addDays,
   addMonths,
@@ -147,13 +148,6 @@ function timeSavedMessage(time: string | null, block: ScheduleBlock | null, allD
   if (!block) return `Hora fijada: ${formatTime12(time)}.`
   if (allDays) return `Listo: ${formatTime12(time)} en todos los días de esta meta.`
   return `Listo: todos los ${WEEKDAY_PLURALS[block.weekday]} a las ${formatTime12(time)}.`
-}
-
-/** Sin la migración 0017 o si la sesión cambió, el servicio avisa con un mensaje propio: se muestra tal cual. */
-function skipError(err: unknown, fallback: string): string {
-  return err instanceof Error && (err.message.includes('0017') || err.message === SESSION_CHANGED_MESSAGE)
-    ? err.message
-    : friendlyError(err, fallback)
 }
 
 /** ¿Pantalla de escritorio? Sin matchMedia (entornos raros) se asume móvil. */
@@ -637,7 +631,7 @@ export function Calendar() {
 
   /** Si la sesión cambió en otro lado, relee las del rango para mostrar su estado real. */
   async function refreshIfChanged(err: unknown) {
-    if (!(err instanceof Error) || err.message !== SESSION_CHANGED_MESSAGE) return
+    if (!(err instanceof SessionChangedError)) return
     const fresh = await listSessionsInRange(userId, from, to).catch(() => null)
     if (fresh) setSessions(fresh)
   }
@@ -657,24 +651,24 @@ export function Calendar() {
         toast('Esta sesión ya cambió.')
         return
       }
-      const updated = await skipSession(session.id)
+      const updated = await skipSession(session)
       setSessions((prev) => prev.map((sx) => (sx.id === updated.id ? updated : sx)))
       toast('Saltado. Tu racha no se rompe.', 'success')
     } catch (err) {
       await refreshIfChanged(err)
-      toast(skipError(err, 'No se pudo saltar el día.'))
+      toast(friendlyError(err, 'No se pudo saltar el día.'))
     }
   }
 
   async function unskipDay(it: DayAgendaSession) {
     if (!it.session) return
     try {
-      const updated = await unskipSession(it.session.id)
+      const updated = await unskipSession(it.session)
       setSessions((prev) => prev.map((sx) => (sx.id === updated.id ? updated : sx)))
       toast('Salto deshecho.', 'success')
     } catch (err) {
       await refreshIfChanged(err)
-      toast(skipError(err, 'No se pudo deshacer el salto.'))
+      toast(friendlyError(err, 'No se pudo deshacer el salto.'))
     }
   }
 
@@ -783,7 +777,7 @@ export function Calendar() {
    */
   async function materializeSession(it: DayAgendaSession, day: string): Promise<Session | null> {
     if (it.session || !it.block) return it.session
-    const generated = await generateSessionsForDate(userId, day, [it.block])
+    const generated = await generateSessionsForDate(userId, day, [it.goal], [it.block])
     // Lo leído es lo real: reemplaza las conocidas (pudieron cambiar en otro lado) y suma las nuevas.
     setSessions((prev) => {
       const fresh = new Map(generated.map((s) => [s.id, s] as const))
@@ -2077,7 +2071,7 @@ function EventEditor({
 }>) {
   // Borrador a prueba de la recarga automática de la PWA: lo que escribiste
   // vuelve al reabrir el editor. Guardar, borrar o cerrar a propósito lo limpia.
-  const draftKey = `logralo.event-edit.${initial?.id ?? 'new-' + date}`
+  const draftKey = `${EVENT_EDIT_DRAFT_PREFIX}${initial?.id ?? 'new-' + date}`
   const [draft] = useState(() =>
     loadFormDraft<{
       title: string
@@ -2129,7 +2123,8 @@ function EventEditor({
     initial?.notes ?? '',
     DAY_AREAS.includes(initial?.area as DayArea) ? initial?.area : null,
   ]
-  const { guard, prompt } = useDiscardGuard(!saving && current.some((value, i) => value !== original[i]))
+  const dirty = current.some((value, i) => value !== original[i])
+  const { guard, prompt } = useDiscardGuard(!saving && dirty)
   // Cerrar a propósito (✕, fondo, Escape, arrastre) tira el borrador: lo corre
   // la hoja cuando termina su animación de salida.
   function discardDraft() {
@@ -2137,8 +2132,10 @@ function EventEditor({
     onClose()
   }
 
+  // Sin cambios no hay borrador: abrir el editor no es escribir.
   useEffect(() => {
-    saveFormDraft(draftKey, { title, eventDate, allDay, startTime, endTime, goalId, notes, area })
+    if (dirty) saveFormDraft(draftKey, { title, eventDate, allDay, startTime, endTime, goalId, notes, area })
+    else clearFormDraft(draftKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, eventDate, allDay, startTime, endTime, goalId, notes, area])
 

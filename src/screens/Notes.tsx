@@ -12,7 +12,10 @@ import { IconArchive, IconChecklist, IconNote, IconPlus, IconSearch } from '@/co
 import { NicheIcon } from '@/components/NicheGlyph'
 import { nicheAccent } from '@/lib/nicheAccent'
 import { NoteSheet } from '@/screens/notes/NoteSheet'
+import { reconcileNewDrafts } from '@/screens/notes/useNoteSave'
 import { NoteRow } from '@/screens/notes/NoteRow'
+import { NoteUnsavedText } from '@/screens/notes/NoteUnsavedText'
+import { useOrphanDraft } from '@/screens/notes/useOrphanDraft'
 import { useCardToggle } from '@/screens/notes/useCardToggle'
 import { useNoteQuickActions } from '@/screens/notes/useNoteQuickActions'
 import { noteArea, noteErrorMessage, notePlaceLabel, noteTone } from '@/screens/notes/noteUi'
@@ -92,7 +95,7 @@ function readView(value: string | null): NoteView {
 }
 
 /** Hoja abierta: una nota existente o una nueva (null), que puede nacer como lista. */
-type SheetState = { note: Note | null; asList?: boolean } | null
+type SheetState = { note: Note | null; asList?: boolean; goalId?: string | null } | null
 
 /** ?nueva=nota|lista: accesos directos del ícono de la app. */
 function readNew(value: string | null): SheetState {
@@ -110,6 +113,7 @@ export function Notes() {
   const query = search ?? ''
   const [notes, setNotes] = useState<Note[] | null>(null)
   const [goals, setGoals] = useState<Goal[]>([])
+  const [goalsLoaded, setGoalsLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetState>(null)
   // La hoja abierta ahora: un "Deshacer" que llega con la hoja ya cerrada no
@@ -145,11 +149,13 @@ export function Notes() {
 
   useEffect(() => {
     let active = true
-    Promise.all([listNotes(userId), listGoals(userId).catch(() => [] as Goal[])])
+    Promise.all([listNotes(userId), listGoals(userId).catch(() => null)])
       .then(([loadedNotes, loadedGoals]) => {
         if (!active) return
+        reconcileNewDrafts(userId, loadedNotes)
         setNotes(loadedNotes)
-        setGoals(loadedGoals)
+        setGoals(loadedGoals ?? [])
+        setGoalsLoaded(loadedGoals !== null)
         setLoadError(null)
       })
       .catch((err: unknown) => {
@@ -184,6 +190,15 @@ export function Notes() {
   const toggleItem = useCardToggle(upsert)
   const { togglePin, setArchived } = useNoteQuickActions(upsert)
   const [swiped, setSwiped] = useState<string | null>(null)
+
+  const { orphan, recover, discard } = useOrphanDraft(notes, sheet !== null)
+
+  function recoverOrphan() {
+    // Sin la lista de metas no se sabe si la suya sigue: se conserva.
+    const gone = goalsLoaded && !goals.some((g) => g.id === orphan?.goalId)
+    const target = gone ? null : (orphan?.goalId ?? null)
+    if (recover(target)) setSheet({ note: null, goalId: target })
+  }
 
   function closeSheet() {
     setFreshId(createdId)
@@ -331,6 +346,8 @@ export function Notes() {
 
       {notes === null && !loadError && <SkeletonList rows={3} />}
 
+      {orphan && !searching && <NoteUnsavedText deleted draft={orphan} onRecover={recoverOrphan} onDiscard={discard} />}
+
       {searching && typed && (
         <>
           <p className="sr-only" role="status">
@@ -405,6 +422,7 @@ export function Notes() {
         <NoteSheet
           note={sheet.note}
           startAsList={sheet.asList}
+          newGoalId={sheet.goalId}
           goals={goals}
           onChange={(note) => {
             if (sheet.note === null && sheetRef.current === sheet) setCreatedId(note.id)

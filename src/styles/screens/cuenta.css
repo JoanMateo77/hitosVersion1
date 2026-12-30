@@ -75,6 +75,35 @@
   }
 }
 
+/* ==== Privacidad y términos ================================================ */
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--s5);
+  font-size: var(--fs-sm);
+}
+.legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.legal__back {
+  align-self: flex-start;
+}
+.legal__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  list-style: disc;
+  padding-left: var(--s5);
+}
+/* Los datos del responsable pueden ser una sola palabra larga (correo). */
+.legal p,
+.legal li {
+  overflow-wrap: anywhere;
+}
+
 /* ==== Perfil ===============================================================
    Cabecera de identidad: avatar grande neutro (.avatar--lg) con el anillo del
    marco ganado; la racha va en el chip neutro de racha. */
@@ -98,6 +127,9 @@
   scrollbar-width: none;
 }
 /* El pie (marca) cierra la pantalla a todo el ancho, no como celda de la grilla. */
+.settings-grid > .legal-links {
+  grid-column: 1 / -1;
+}
 .profile-foot {
   grid-column: 1 / -1;
   margin: var(--s2) 0 0;

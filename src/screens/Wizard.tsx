@@ -22,6 +22,7 @@ import {
 import { listActiveGoalSchedule, createScheduleBlocks } from '@/services/schedule'
 import { generateSessionsForDate } from '@/services/sessions'
 import { createMilestones } from '@/services/milestones'
+import { isUuid } from '@/lib/uuid'
 import { WIZARD_DRAFT_KEY } from '@/lib/wizardDraft'
 import { clearWizardIntent } from '@/app/onboardingIntent'
 import { CommitmentStep } from '@/components/wizard/CommitmentStep'
@@ -35,6 +36,7 @@ import {
   type CriterionOption,
   type StageChange,
 } from '@/domain/coachChat'
+import { AiNotice } from '@/components/AiNotice'
 import { useCoachChat } from '@/hooks/useCoachChat'
 import { DESKTOP_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
 import { addCoachMessages, saveGoalAi, type CoachMessage } from '@/services/goalCoach'
@@ -60,6 +62,8 @@ const STEPS = 6
 const DRAFT_KEY = WIZARD_DRAFT_KEY
 
 interface WizardDraft {
+  /** Id de la meta que va a nacer de este borrador; sobrevive a reintentos y recargas. */
+  goalId: string
   step: number
   title: string
   templateKey: string
@@ -101,6 +105,7 @@ function loadDraft(): Partial<WizardDraft> {
     if (parsed == null || typeof parsed !== 'object') return {}
     const d = parsed as Record<string, unknown>
     const draft: Partial<WizardDraft> = {}
+    if (isUuid(d.goalId)) draft.goalId = d.goalId
     if (typeof d.step === 'number' && Number.isFinite(d.step)) {
       draft.step = Math.min(Math.max(Math.trunc(d.step), 0), STEPS - 1)
     }
@@ -166,6 +171,7 @@ export function Wizard() {
   const navigate = useNavigate()
 
   const [draft] = useState(loadDraft)
+  const [goalId] = useState(() => draft.goalId ?? crypto.randomUUID?.())
   const [step, setStep] = useState(draft.step ?? 0)
   useScrollTopOnChange(step)
   const [title, setTitle] = useState(draft.title ?? '')
@@ -271,6 +277,7 @@ export function Wizard() {
       sessionStorage.setItem(
         DRAFT_KEY,
         JSON.stringify({
+          goalId,
           step,
           title,
           templateKey,
@@ -291,7 +298,7 @@ export function Wizard() {
     } catch {
       /* ignore */
     }
-  }, [step, title, templateKey, why, targetDate, area, criteria, blocks, milestones, aiPlan, aiAnswers, chat.messages, typeNote, typePicked, typeSuggestion])
+  }, [goalId, step, title, templateKey, why, targetDate, area, criteria, blocks, milestones, aiPlan, aiAnswers, chat.messages, typeNote, typePicked, typeSuggestion])
 
   /**
    * Pide a la IA el tipo de meta. Mientras tanto queda la detección por
@@ -398,6 +405,7 @@ export function Wizard() {
     let createdGoalId: string | null = null
     try {
       const goal = await createGoal(userId, {
+        id: goalId,
         title: title.trim(),
         why: why.trim() || null,
         targetDate: targetDate || null,
@@ -418,7 +426,7 @@ export function Wizard() {
         chat.messages.map((m) => ({ role: m.role, text: m.text, proposal: m.proposal })),
       )
       // Si hoy es día comprometido, la sesión aparece en Hoy al instante.
-      await generateSessionsForDate(userId, todayISO(), createdBlocks).catch(() => {})
+      await generateSessionsForDate(userId, todayISO(), [goal], createdBlocks).catch(() => {})
       // Le mostramos el camino + la primera acción: la app guía, no solo crea.
       clearDraft()
       navigate(`/meta/creada/${goal.id}`, { replace: true })
@@ -509,6 +517,7 @@ export function Wizard() {
             >
               <IconLightbulb size={14} /> Ver ideas de metas
             </button>
+            <AiNotice />
           </Question>
         )}
 

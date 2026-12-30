@@ -10,7 +10,9 @@ import { bestStreak, currentStreak, type MarkOf } from '@/domain/streak'
  * paused_total_seconds al reanudar. Sin I/O; `now` siempre llega por parámetro.
  */
 
-export function elapsedSeconds(s: Session, now: Date): number {
+type Clock = Pick<Session, 'startedAt' | 'endedAt' | 'pausedAt' | 'pausedTotalSeconds'>
+
+export function elapsedSeconds(s: Clock, now: Date): number {
   if (!s.startedAt) return 0
   const start = new Date(s.startedAt).getTime()
   // Se cuenta hasta la pausa, el cierre o ahora (en ese orden).

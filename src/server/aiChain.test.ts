@@ -127,18 +127,26 @@ describe('createModelChain', () => {
     expect(h.log).toHaveBeenCalledWith(expect.stringContaining('gemini:m1 http_503'))
   })
 
-  it('salta ante 429, error de red, respuesta cortada, JSON inválido y 400', async () => {
-    const h = harness([
-      status(429),
-      new TypeError('fetch failed'),
-      geminiOk('{"a":"x"}', 'MAX_TOKENS'),
-      geminiOk('no es json'),
-      status(400),
-      geminiOk('{"a":"por fin"}'),
-    ])
-    const links = ['a', 'b', 'c', 'd', 'e', 'f'].map((m) => gemini(m))
+  it.each([
+    ['respuesta cortada', () => geminiOk('{"a":"x"}', 'MAX_TOKENS')],
+    ['JSON inválido', () => geminiOk('no es json')],
+  ])('salta ante 429, error de red, 400 y %s', async (_caso, bad) => {
+    const h = harness([status(429), new TypeError('fetch failed'), bad(), status(400), geminiOk('{"a":"por fin"}')])
+    const links = ['a', 'b', 'c', 'd', 'e'].map((m) => gemini(m))
     expect(await createModelChain(links, h.opts).run(REQ, parseA)).toBe('por fin')
-    expect(h.fetchMock).toHaveBeenCalledTimes(6)
+    expect(h.fetchMock).toHaveBeenCalledTimes(5)
+  })
+
+  it('dos respuestas inservibles seguidas son culpa del pedido: no gasta el resto de modelos', async () => {
+    const h = harness([geminiOk('{}'), status(503), geminiOk('{"b":1}')])
+    const links = ['a', 'b', 'c', 'd', 'e'].map((m) => gemini(m))
+    await expect(createModelChain(links, h.opts).run(REQ, parseA)).rejects.toMatchObject({ answered: true })
+    expect(h.fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('si ningún modelo llegó a responder, el fallo no cuenta como uso', async () => {
+    const h = harness([status(503), status(503)])
+    await expect(createModelChain([gemini('a')], h.opts).run(REQ, parseA)).rejects.toMatchObject({ answered: false })
   })
 
   it('pone en enfriamiento el eslabón que dio 503 y lo salta en la siguiente llamada', async () => {

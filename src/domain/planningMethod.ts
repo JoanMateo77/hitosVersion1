@@ -50,5 +50,5 @@ const AREA_GUIDE: Record<Area, string> = {
 }
 
 export function areaGuide(area: string): string {
-  return AREA_GUIDE[(area in AREA_GUIDE ? area : 'otra') as Area]
+  return AREA_GUIDE[(Object.hasOwn(AREA_GUIDE, area) ? area : 'otra') as Area]
 }
