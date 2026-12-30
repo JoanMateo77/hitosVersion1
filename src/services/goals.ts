@@ -1,8 +1,7 @@
 import type { Goal, GoalColor, GoalStatus, NicheId } from '@/lib/types'
-import { isUniqueViolation } from '@/lib/errors'
+import { isUniqueViolation, UserMessageError } from '@/lib/errors'
 import { supabase } from '@/lib/supabase'
 import { parseGoalColor } from '@/lib/goalAccent'
-import { UserMessageError } from '@/lib/errors'
 import { isMissingColumn } from '@/services/postgrestErrors'
 
 interface GoalRow {
