@@ -3,6 +3,7 @@ import { gen, property } from '@anomaly/tear/pbt'
 import { propTest } from '@anomaly/tear/pbt/vitest'
 import { createFakeDb } from '@/test/fakeDb'
 import { elapsedSeconds } from '@/domain/sessions'
+import { isUniqueViolation } from '@/lib/errors'
 import type { Session } from '@/lib/types'
 
 /**
@@ -56,16 +57,20 @@ describe('dos pantallas sobre las mismas sesiones', () => {
       db.reset()
       // Sin el índice de la migración 0024 dos arranques a la vez dejan dos relojes: ahí solo se prueba en fila.
       const alone = (rows: Record<string, unknown>[]) => rows.filter((r) => r.status === 'running' && r.paused_at === null).length <= 1
-      db.unique('sessions', (rows) => !indexed || alone(rows))
+      const work = { s1: 0, s2: 0 }
+      db.unique('sessions', (rows) => {
+        // Se mira en cada escritura: entre dos pasos a la vez puede reabrirse y volver a empezar.
+        for (const r of rows) if (r.status === 'pending') work[r.id as 's1'] = 0
+        return !indexed || alone(rows)
+      })
       db.seed('sessions', row('s1'), row('s2'))
       let now = T0
       vi.setSystemTime(now)
       const read = async (id: string) => (await sessions.getSession(id))!
       const fresh = async () => ({ s1: await read('s1'), s2: await read('s2') })
       const seen = [await fresh(), await fresh()]
-      const work = { s1: 0, s2: 0 }
 
-      async function run(s: Step) {
+      async function run(s: Step, atOnce: number) {
         const shown = seen[s.screen][s.id]
         for (let i = 0; i < s.lag; i++) await Promise.resolve()
         if (s.action === 'read') {
@@ -75,8 +80,10 @@ describe('dos pantallas sobre las mismas sesiones', () => {
         try {
           seen[s.screen][s.id] = await ACTIONS[s.action](shown)
         } catch (err) {
-          if (!(err instanceof sessions.SessionChangedError)) throw err
-          seen[s.screen][s.id] = err.current!
+          // Con tres a la vez la base puede rechazar a una (three_screens_may_reject en el modelo).
+          if (atOnce > 2 && isUniqueViolation(err)) seen[s.screen][s.id] = await read(s.id)
+          else if (err instanceof sessions.SessionChangedError) seen[s.screen][s.id] = err.current!
+          else throw err
         }
       }
 
@@ -90,12 +97,11 @@ describe('dos pantallas sobre las mismas sesiones', () => {
         while (indexed && steps[i].together && i + 1 < steps.length) batch.push(steps[++i])
         const before = await fresh()
         const views = structuredClone(seen)
-        await Promise.all(batch.map(run))
+        await Promise.all(batch.map((s) => run(s, batch.length)))
         const after = await fresh()
 
         expect(running().length).toBeLessThanOrEqual(1)
         for (const id of IDS) {
-          if (after[id].status === 'pending') work[id] = 0
           expect(elapsedSeconds(after[id], new Date(now))).toBe(work[id])
           if (before[id].status === 'partial' && after[id].endedAt !== before[id].endedAt) {
             const seenBy = (s: Step) => s.id === id && s.action !== 'read' && views[s.screen][id].endedAt === before[id].endedAt
